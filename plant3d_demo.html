@@ -1,0 +1,1872 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>厂房 3D 布局</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; font-family: "Microsoft YaHei", sans-serif; }
+  #view { width: 100%; height: 100%; }
+  .panel {
+    position: fixed; top: 16px; left: 16px; z-index: 10;
+    background: rgba(255,255,255,0.92); border: 1px solid #d5d9de;
+    border-radius: 10px; padding: 14px 18px; color: #2b3440;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.08); font-size: 13px; line-height: 1.7;
+  }
+  .panel h1 { font-size: 15px; margin: 0 0 6px; font-weight: 600; color: #1c2733; cursor: pointer; user-select: none; }
+  .panel h1:hover { color: #185FA5; }
+  .panel b { color: #185FA5; }
+  #info-panel.collapsed { padding: 8px 14px; }
+  .hint { position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%); z-index: 10;
+    background: rgba(255,255,255,0.85); border: 1px solid #d5d9de; border-radius: 8px;
+    padding: 6px 14px; font-size: 12px; color: #5f6b78; white-space: nowrap; }
+  .cam-head { background:#1c2733; color:#e8edf2; font-size:12px; padding:6px 10px; display:flex; align-items:center; gap:8px; }
+  .cam-head .cam-close { margin-left:auto; background:#3a4a58; color:#e8edf2; border:none; border-radius:4px;
+    padding:3px 10px; font-size:12px; cursor:pointer; }
+  .cam-head .cam-close:hover { background:#e24b4a; }
+  .rec { width:8px; height:8px; border-radius:50%; background:#e24b4a; animation: blink 1s infinite; }
+  @keyframes blink { 50% { opacity:0.15; } }
+  .cam-view { position:relative; height:360px; background:linear-gradient(160deg,#2b3a47,#435a6b 60%,#31424f); }
+  #cam-video { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; background:#000; display:none; }
+  #cam-panel:fullscreen { width:100vw !important; }
+  #cam-panel:fullscreen .cam-view { height:calc(100vh - 40px) !important; }
+  #cam-mock { position:absolute; inset:0; }
+  .scan { position:absolute; left:0; right:0; height:2px; background:rgba(255,255,255,0.22); animation: scan 3s linear infinite; }
+  @keyframes scan { 0% { top:0; } 100% { top: calc(100% - 2px); } }
+  .cam-note { position:absolute; top:8px; right:10px; color:rgba(255,255,255,0.55); font-size:11px; }
+  .cam-ts { position:absolute; bottom:8px; left:10px; color:#cfe3f5; font-size:11px; font-family:Consolas,monospace; }
+  #minimap { position: fixed; right: 14px; top: 50%; transform: translateY(-50%); z-index: 10;
+    background: rgba(255,255,255,0.92); border: 1px solid #d5d9de; border-radius: 8px;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.08); }
+  /* 踢球：蓄力条 + 提示气泡 */
+  #kick-hud { position: fixed; bottom: 56px; left: 50%; transform: translateX(-50%); z-index: 10;
+    width: 250px; background: rgba(255,255,255,0.94); border: 1px solid #d5d9de; border-radius: 10px;
+    padding: 8px 12px 10px; box-shadow: 0 2px 8px rgba(0,0,0,0.1); display: none; }
+  #kick-hud .kh-t { display: flex; justify-content: space-between; font-size: 11px; color: #5f6b78; margin-bottom: 5px; }
+  #kick-hud .kh-bar { height: 10px; border-radius: 5px; background: #e7ebef; overflow: hidden; }
+  #kick-hud .kh-fill { height: 100%; width: 0%; border-radius: 5px;
+    background: linear-gradient(90deg, #3b9c5a, #e8b431 58%, #e24b4a); }
+  #kick-tip { position: fixed; bottom: 26px; left: 50%; transform: translateX(-50%); z-index: 11;
+    background: rgba(28,39,51,0.84); color: #fff; border-radius: 6px; padding: 5px 12px;
+    font-size: 12px; display: none; white-space: nowrap; }
+  /* 鼠标锁定准星：屏幕中心小点 */
+  #crosshair { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 12;
+    width: 6px; height: 6px; border-radius: 50%; background: rgba(255,255,255,0.9);
+    box-shadow: 0 0 0 1.5px rgba(0,0,0,0.5); pointer-events: none; display: none; }
+</style>
+</head>
+<body>
+<div id="view"></div>
+<div id="crosshair"></div>
+<div class="panel" id="info-panel">
+  <h1 id="info-title" title="点击展开/收起">厂房 3D 布局 ▸</h1>
+  <div id="info-body" style="display:none;">
+    <div>厂区尺寸：<b>100m × 600m</b>（宽 × 长）</div>
+    <div>跨度划分：<b>5 跨 × 20m</b>，柱距 <b>10m</b>（共 61 榀钢架）</div>
+    <div>柱编号：宽度方向 <b>A–F 列</b>（20m 一列）· 长度方向 <b>1–61 号</b>（10m 一档，西侧起编）</div>
+  </div>
+</div>
+<div class="panel" id="patrol-hud" style="left:auto; right:16px;">自动巡视：未启动（按 P 开启）</div>
+<div class="panel" id="cam-panel" style="left:auto; right:16px; top:auto; bottom:56px; padding:0; width:560px; overflow:hidden; display:none;">
+  <div class="cam-head"><span class="rec"></span><span id="cam-title">CAM · 现场</span><button class="cam-close" id="cam-close">✕ 关闭并继续</button></div>
+  <div class="cam-view">
+    <video id="cam-video" autoplay playsinline muted></video>
+    <div id="cam-mock"><div class="scan"></div><div class="cam-note" id="cam-note">模拟画面 · 无信号时显示</div><div class="cam-ts" id="cam-ts"></div></div>
+  </div>
+</div>
+<div class="hint">W/S 前进后退 · A/D 左右平移 · <b>Shift 跑步</b> · 按走键自动锁定鼠标 · Space 跳跃/上下车（骑 AGV 时鼠标可左右看） · <b>长按 K 蓄力踢球（R 召回球）</b> · P 自动巡视 · V 切换鸟瞰 · C 一/三人称 · N 昼夜 · M 声音静音 &nbsp;|&nbsp; 鸟瞰：左键旋转 · 滚轮缩放 · 右键平移</div>
+<div id="kick-hud">
+  <div class="kh-t"><span>踢球力度</span><span id="kick-pct">0%</span></div>
+  <div class="kh-bar"><div class="kh-fill" id="kick-fill"></div></div>
+</div>
+<div id="kick-tip"></div>
+<canvas id="minimap" width="76" height="380"></canvas>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+// ===================== 布局参数（后续替换为数据库读取） =====================
+const CONFIG = {
+  SPAN_COUNT: 5,        // 跨数
+  SPAN_WIDTH: 20,       // 每跨宽度（米）
+  PLANT_LENGTH: 600,    // 厂区长度（米）
+  FRAME_STEP: 10,       // 钢架间距（米）
+  FRAME_HEIGHT: 12,     // 柱高（米）
+  COLUMN_SIZE: 0.6,     // 钢柱截面（米）
+};
+CONFIG.PLANT_WIDTH = CONFIG.SPAN_COUNT * CONFIG.SPAN_WIDTH;
+
+// 5 个跨：名称 + 主题色（占位，后续由 plant_zone 表提供）
+const ZONES = [
+  { name: "跨1 · 原料区", color: 0x4a90d9 },
+  { name: "跨2 · 轧制区", color: 0x18a999 },
+  { name: "跨3 · 成品区", color: 0xef9f27 },
+  { name: "跨4 · 发运区", color: 0x639922 },
+  { name: "跨5 · 备用区", color: 0x8f7bd7 },
+];
+
+// ===================== 场景基础 =====================
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xeef1f4);
+scene.fog = new THREE.Fog(0xeef1f4, 800, 2200);
+
+const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 1, 4000);
+camera.position.set(-180, 220, 760);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(innerWidth, innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+document.getElementById("view").appendChild(renderer.domElement);
+
+const controls = new THREE.OrbitControls(camera, renderer.domElement);
+controls.target.set(CONFIG.PLANT_WIDTH / 2, 0, CONFIG.PLANT_LENGTH / 2);
+controls.maxPolarAngle = Math.PI / 2 - 0.04;
+controls.update();
+
+const hemi = new THREE.HemisphereLight(0xffffff, 0xb8c0c8, 0.9);
+scene.add(hemi);
+const sun = new THREE.DirectionalLight(0xffffff, 0.7);
+sun.position.set(300, 500, 200);
+scene.add(sun);
+
+// —— 昼夜模式（N 键切换）：夜晚压暗环境光，吊灯/目镜/警示灯效果凸显 ——
+const moon = new THREE.DirectionalLight(0x9fb6d8, 0.0);   // 月光（冷色补光）
+moon.position.set(-300, 500, -200); scene.add(moon);
+const stars = (() => {                                     // 星空（仅夜晚可见）
+  const pos = [];
+  for (let i = 0; i < 900; i++) {
+    const a = Math.random() * Math.PI * 2, r = 900 + Math.random() * 600;
+    pos.push(Math.cos(a) * r, 150 + Math.random() * 1200, Math.sin(a) * r - CONFIG.PLANT_LENGTH / 2);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  const p = new THREE.Points(geo, new THREE.PointsMaterial({ color: 0xcfd8e8, size: 2.2, sizeAttenuation: false, transparent: true, opacity: 0.9 }));
+  p.visible = false; scene.add(p);
+  return p;
+})();
+let nightMode = false;
+function toggleNight() {
+  nightMode = !nightMode;
+  const sky = nightMode ? 0x0e1622 : 0xeef1f4;
+  scene.background.set(sky);
+  scene.fog.color.set(sky);
+  hemi.intensity = nightMode ? 0.16 : 0.9;
+  sun.intensity  = nightMode ? 0.05 : 0.7;
+  moon.intensity = nightMode ? 0.3  : 0.0;
+  stars.visible  = nightMode;
+  for (let s = 0; s < CONFIG.SPAN_COUNT; s++)   // 吊灯照亮区：夜里更亮
+    for (const pl of spanLampLights[s]) pl.intensity = lampLightIntensity(spanLampOn[s]);
+}
+
+// ===================== 地面与网格（网格 10m 一格，与柱距对齐） =====================
+const W = CONFIG.PLANT_WIDTH, L = CONFIG.PLANT_LENGTH;
+const cx = W / 2, cz = L / 2;
+
+const ground = new THREE.Mesh(
+  new THREE.PlaneGeometry(W + 300, L + 300),
+  new THREE.MeshLambertMaterial({ color: 0xe4e8ec })
+);
+ground.rotation.x = -Math.PI / 2;
+ground.position.set(cx, -0.05, cz);
+scene.add(ground);
+
+const grid = new THREE.GridHelper(Math.max(W, L) + 200, (Math.max(W, L) + 200) / 10, 0xc4cad0, 0xd8dde2);
+grid.position.set(cx, 0.01, cz);
+scene.add(grid);
+
+// ===================== 5 个跨的地坪色块（铺满整个厂房，跨与跨无缝衔接） =====================
+const zoneMat = color => new THREE.MeshLambertMaterial({ color, transparent: true, opacity: 0.30 });
+for (let i = 0; i < CONFIG.SPAN_COUNT; i++) {
+  const slab = new THREE.Mesh(
+    new THREE.BoxGeometry(CONFIG.SPAN_WIDTH, 0.12, L),       // 20m × 600m 全覆盖
+    zoneMat(ZONES[i].color)
+  );
+  slab.position.set(i * CONFIG.SPAN_WIDTH + CONFIG.SPAN_WIDTH / 2, 0.06, cz);
+  scene.add(slab);
+}
+
+// ===================== 钢架（每 10m 一榀：钢柱 + 横梁） =====================
+const steelMat = new THREE.MeshLambertMaterial({ color: 0x5b6b7a });
+const colGeo = new THREE.BoxGeometry(CONFIG.COLUMN_SIZE, CONFIG.FRAME_HEIGHT, CONFIG.COLUMN_SIZE);
+const beamGeo = new THREE.BoxGeometry(W + CONFIG.COLUMN_SIZE, 0.4, 0.4);
+const columnXs = [];
+for (let x = 0; x <= CONFIG.SPAN_COUNT; x++) columnXs.push(x * CONFIG.SPAN_WIDTH);
+
+for (let z = 0; z <= L; z += CONFIG.FRAME_STEP) {
+  for (const x of columnXs) {
+    const col = new THREE.Mesh(colGeo, steelMat);
+    col.position.set(x, CONFIG.FRAME_HEIGHT / 2, z);
+    scene.add(col);
+  }
+  // 12m 主桁梁：仅首榀（1）和末榀（61）保留，中间榀不设横向连接
+  if (z === 0 || z === L) {
+    const beam = new THREE.Mesh(beamGeo, steelMat);
+    beam.position.set(cx, CONFIG.FRAME_HEIGHT, z);
+    scene.add(beam);
+  }
+}
+
+// 纵向主梁（加宽）：六列柱线各一根，600m 通长，坐于柱顶；顶面铺行车轨道（见行车段）
+for (const x of columnXs) {
+  const beam = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.8, L), steelMat);
+  beam.position.set(x, CONFIG.FRAME_HEIGHT + 0.4, cz);   // 柱顶 12m，梁高 0.8 → 顶面 12.8m
+  scene.add(beam);
+}
+
+// ===================== 三角形屋顶支架（柱顶延伸 + 斜梁成坡） =====================
+// 六列柱顶支架高度：中间 C/D 3m，次中间 B/E 2m，最边上 A/F 1m → 中间高两边低的人字形屋顶
+const POST_HEIGHTS = [5, 7, 9, 9, 7, 5];   // 对应 A B C D E F：边5m、次中间7m、中间9m（屋脊21m、檐口17m）
+const postMat = new THREE.MeshLambertMaterial({ color: 0x4e5d6c });
+const postGeo = POST_HEIGHTS.map(h => new THREE.BoxGeometry(0.3, h, 0.3));
+const rafterMat = new THREE.MeshLambertMaterial({ color: 0x6b7a89 });
+
+// 在两点之间架一根斜梁（x-y 平面内）
+function addRafter(x1, y1, x2, y2, z) {
+  const dx = x2 - x1, dy = y2 - y1;
+  const len = Math.hypot(dx, dy);
+  const beam = new THREE.Mesh(new THREE.BoxGeometry(len, 0.22, 0.22), rafterMat);
+  beam.position.set((x1 + x2) / 2, (y1 + y2) / 2, z);
+  beam.rotation.z = Math.atan2(dy, dx);
+  scene.add(beam);
+}
+
+const topYs = POST_HEIGHTS.map(h => CONFIG.FRAME_HEIGHT + h);   // 各柱顶支架顶面高度
+for (let z = 0; z <= L; z += CONFIG.FRAME_STEP) {
+  // 柱顶支架
+  columnXs.forEach((x, i) => {
+    const post = new THREE.Mesh(postGeo[i], postMat);
+    post.position.set(x, CONFIG.FRAME_HEIGHT + POST_HEIGHTS[i] / 2, z);
+    scene.add(post);
+  });
+  // 斜梁连接相邻支架顶（A→B→C→(平)→D→E→F），形成坡屋面轮廓
+  for (let i = 0; i + 1 < columnXs.length; i++) {
+    addRafter(columnXs[i], topYs[i], columnXs[i + 1], topYs[i + 1], z);
+  }
+  // 水平横连系杆：檐口通长（A→F）、次中间高度（B→E）—— 仅首榀和末榀保留，中间榀不设
+  if (z === 0 || z === L) {
+    const tieEave = new THREE.Mesh(new THREE.BoxGeometry(W, 0.18, 0.18), rafterMat);
+    tieEave.position.set(cx, topYs[0], z);
+    scene.add(tieEave);
+    const tieMid = new THREE.Mesh(new THREE.BoxGeometry(columnXs[4] - columnXs[1], 0.18, 0.18), rafterMat);
+    tieMid.position.set((columnXs[1] + columnXs[4]) / 2, topYs[1], z);
+    scene.add(tieMid);
+  }
+}
+// 纵向檩条：沿每列柱顶支架高度通长布置（6 条）
+for (let i = 0; i < columnXs.length; i++) {
+  const purlin = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.25, L), postMat);
+  purlin.position.set(columnXs[i], topYs[i], cz);
+  scene.add(purlin);
+}
+// 坡面中间檩条：每段坡（含平脊）中间再补一道横向檩条，坡面上也有横向连接
+for (let i = 0; i + 1 < columnXs.length; i++) {
+  const midX = (columnXs[i] + columnXs[i + 1]) / 2;
+  const midY = (topYs[i] + topYs[i + 1]) / 2;
+  const purlin = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.25, L), postMat);
+  purlin.position.set(midX, midY, cz);
+  scene.add(purlin);
+}
+
+// 屋面盖板（白灰色镀锌板风格，完全不透明）
+const roofMat = new THREE.MeshLambertMaterial({
+  color: 0xdfe2e4, side: THREE.DoubleSide
+});
+for (let i = 0; i + 1 < columnXs.length; i++) {
+  const x1 = columnXs[i], x2 = columnXs[i + 1];
+  const y1 = topYs[i], y2 = topYs[i + 1];
+  const panel = new THREE.Mesh(new THREE.BoxGeometry(x2 - x1 - 0.3, 0.08, L), roofMat);
+  panel.position.set((x1 + x2) / 2, (y1 + y2) / 2 + 0.12, cz);
+  panel.rotation.z = Math.atan2(y2 - y1, x2 - x1);
+  scene.add(panel);
+}
+
+// ===================== 厂房工矿照明灯（每跨中间，每隔两柱即 20m 一盏；按跨分组可控开关） =====================
+const lampShadeMat = new THREE.MeshLambertMaterial({ color: 0x4e5d6c });                       // 灯罩深灰
+const rodMat2      = new THREE.MeshLambertMaterial({ color: 0x37424e });
+// 挂点屋面高度：按 x 在相邻柱顶高度间线性插值
+function roofYAt(x) {
+  for (let i = 0; i + 1 < columnXs.length; i++) {
+    if (x >= columnXs[i] && x <= columnXs[i + 1]) {
+      const t = (x - columnXs[i]) / (columnXs[i + 1] - columnXs[i]);
+      return topYs[i] + (topYs[i + 1] - topYs[i]) * t;
+    }
+  }
+  return topYs[topYs.length - 1];
+}
+const LAMP_DROP = 2.8;   // 吊杆长度（灯离屋面距离）
+// 每跨独立发光材质，供开关分跨控制
+const spanLampMats = [];      // [跨1..跨5] 灯盘材质
+const spanLampOn   = [];      // [跨1..跨5] 开关状态
+const spanLampLights = [];    // [跨1..跨5] 真实点光源（照亮区，夜里效果显著）
+function lampLightIntensity(on) { return on ? (nightMode ? 0.85 : 0.2) : 0; }
+for (let s = 0; s < CONFIG.SPAN_COUNT; s++) {
+  spanLampMats.push(new THREE.MeshLambertMaterial({ color: 0xfff6d8, emissive: 0xfff2c0, emissiveIntensity: 0.95 }));
+  spanLampOn.push(true);
+  spanLampLights.push([]);
+}
+for (let s = 0; s < CONFIG.SPAN_COUNT; s++) {
+  const lampX = s * CONFIG.SPAN_WIDTH + CONFIG.SPAN_WIDTH / 2;   // 每跨正中
+  const yRoof = roofYAt(lampX);
+  for (let z = CONFIG.FRAME_STEP; z < L; z += CONFIG.FRAME_STEP * 2) {   // 每 20m 一盏
+    const yLamp = yRoof - LAMP_DROP;
+    const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, LAMP_DROP, 6), rodMat2);
+    rod.position.set(lampX, yRoof - LAMP_DROP / 2, z); scene.add(rod);
+    const shade = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 1.0, 0.65, 12, 1, true), lampShadeMat);
+    shade.position.set(lampX, yLamp - 0.15, z); scene.add(shade);
+    const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 0.85, 0.06, 12), spanLampMats[s]);
+    disc.position.set(lampX, yLamp - 0.5, z); scene.add(disc);
+    if (z % 100 === 10) {   // 每 100m 布一盏真实点光源（30 盏，性能与效果平衡）
+      const pl = new THREE.PointLight(0xffe2a8, lampLightIntensity(true), 34, 1.6);
+      pl.position.set(lampX, yLamp - 0.8, z);
+      scene.add(pl);
+      spanLampLights[s].push(pl);
+    }
+  }
+}
+
+// ===================== 灯开关（西端墙内侧·工业控制箱实体，点击按钮切换该跨所有灯） =====================
+const switchMeshes = [];          // 可点击的开关网格（箱体+面板+按钮都可点）
+const switchBtnMats = [];         // 按钮指示材质（绿=开 / 灰=关）
+const swBoxMat   = new THREE.MeshLambertMaterial({ color: 0xe8b62c });  // 工业黄控制箱
+const swFaceMat  = new THREE.MeshLambertMaterial({ color: 0x2b343c });  // 深色操作面板
+function toggleSpanLamp(s) {
+  spanLampOn[s] = !spanLampOn[s];
+  spanLampMats[s].emissiveIntensity = spanLampOn[s] ? 0.95 : 0.02;
+  switchBtnMats[s].emissiveIntensity = spanLampOn[s] ? 0.6 : 0.0;
+  switchBtnMats[s].color.setHex(spanLampOn[s] ? 0x2e9e5b : 0x9aa4ad);
+  for (const pl of spanLampLights[s]) pl.intensity = lampLightIntensity(spanLampOn[s]);   // 照亮区同步开关
+}
+for (let s = 0; s < CONFIG.SPAN_COUNT; s++) {
+  const doorX = s * CONFIG.SPAN_WIDTH + CONFIG.SPAN_WIDTH / 2;   // 西端每跨卷闸门位置
+  const swX = doorX + 3 + 0.6;                                   // 卷闸门宽 6m，门右侧 0.6m
+  const swZ = L + 0.18;                                          // 西端墙内侧（墙板内面 z=L+0.275 之前，厂房内可见可点）
+  const box = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.8, 0.16), swBoxMat);
+  box.position.set(swX, 1.55, swZ); scene.add(box);
+  const face = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.55, 0.03), swFaceMat);
+  face.position.set(swX, 1.55, swZ - 0.085); scene.add(face);
+  const btnMat = new THREE.MeshLambertMaterial({ color: 0x2e9e5b, emissive: 0x2e9e5b, emissiveIntensity: 0.6 });
+  switchBtnMats.push(btnMat);
+  const btn = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.08, 16), btnMat);
+  btn.rotation.x = Math.PI / 2;                                  // 按钮轴向朝厂房内侧
+  btn.position.set(swX, 1.62, swZ - 0.11); scene.add(btn);
+  for (const m of [box, face, btn]) { m.userData.span = s; switchMeshes.push(m); }
+}
+// 点击开关：射线拾取（与拖拽旋转区分：按下/抬起位移小于 5px 才算点击）
+const raycaster = new THREE.Raycaster(), pointerNDC = new THREE.Vector2();
+let downX = 0, downY = 0;
+renderer.domElement.addEventListener("pointerdown", e => { downX = e.clientX; downY = e.clientY; });
+renderer.domElement.addEventListener("pointerup", e => {
+  if (Math.hypot(e.clientX - downX, e.clientY - downY) > 5) return;   // 拖拽不算点击
+  if (document.pointerLockElement) {                 // 鼠标锁定时坐标冻结 → 用屏幕中心（准星）发射
+    pointerNDC.set(0, 0);
+  } else {
+    pointerNDC.x = (e.clientX / innerWidth) * 2 - 1;
+    pointerNDC.y = -(e.clientY / innerHeight) * 2 + 1;
+  }
+  raycaster.setFromCamera(pointerNDC, camera);
+  const hits = raycaster.intersectObjects(switchMeshes);
+  if (hits.length) toggleSpanLamp(hits[0].object.userData.span);
+});
+
+// ===================== 外墙板 + 卷闸门 + 窗户 =====================
+const wallPanelMat = new THREE.MeshLambertMaterial({ color: 0xe6e9ec, side: THREE.DoubleSide });
+const doorMat  = new THREE.MeshLambertMaterial({ color: 0xbfc7cd });                       // 卷闸门板
+const ribMat   = new THREE.MeshLambertMaterial({ color: 0xaab3ba });                       // 卷闸门横向压筋
+const glassMat = new THREE.MeshLambertMaterial({ color: 0x9ec8de, transparent: true, opacity: 0.45, side: THREE.DoubleSide });
+const WALL_TOP = CONFIG.FRAME_HEIGHT + POST_HEIGHTS[0];   // 檐口高度（17m）
+const WALL_T = 0.15;
+const DOOR  = { w: 6, h: 6 };                             // 卷闸门：宽6m 高6m
+const WIN   = { sill: 1.2, h: 2.5, w: 2.2, sill2: 5.2, h2: 2.5 };  // 窗：两排——第1排窗台1.2m、第2排窗台5.2m，各高2.5m宽2.2m
+
+// —— 长边墙（x=0 与 x=W）：放在立柱外侧，每 10m 柱距一节，中段开两排各 3 扇窗 ——
+function buildSideWall(xLine, dirIn, skipZ) {
+  const wx = xLine - dirIn * 0.35;   // 立柱外侧（柱线再往外偏 0.35m）
+  for (let z0 = 0; z0 < L; z0 += CONFIG.FRAME_STEP) {
+    if (skipZ && z0 + CONFIG.FRAME_STEP > skipZ[0] && z0 < skipZ[1]) continue;   // 跳过辅助间区段
+    const zc = z0 + CONFIG.FRAME_STEP / 2;
+    const winRows = [
+      { sill: WIN.sill,  h: WIN.h },    // 第 1 排（低位）
+      { sill: WIN.sill2, h: WIN.h2 },   // 第 2 排（高位）
+    ];
+    // 一排窗的墙体分段：窗台以下、窗排之间的墙段 + 窗 + 窗间墙板
+    const buildRow = (sill, h) => {
+      let segStart = z0;
+      for (const off of [2.5, 5, 7.5]) {   // 每柱距 3 扇窗，均匀分布
+        const wStart = z0 + off - WIN.w / 2, wEnd = z0 + off + WIN.w / 2;
+        const segW = wStart - segStart;
+        if (segW > 0.05) {
+          const seg = new THREE.Mesh(new THREE.BoxGeometry(WALL_T, h, segW), wallPanelMat);
+          seg.position.set(wx, sill + h / 2, (segStart + wStart) / 2); scene.add(seg);
+        }
+        const glass = new THREE.Mesh(new THREE.BoxGeometry(WALL_T * 0.6, h, WIN.w), glassMat);
+        glass.position.set(wx, sill + h / 2, z0 + off); scene.add(glass);
+        segStart = wEnd;
+      }
+      const tailW = z0 + CONFIG.FRAME_STEP - segStart;
+      if (tailW > 0.05) {
+        const seg = new THREE.Mesh(new THREE.BoxGeometry(WALL_T, h, tailW), wallPanelMat);
+        seg.position.set(wx, sill + h / 2, (segStart + z0 + CONFIG.FRAME_STEP) / 2); scene.add(seg);
+      }
+    };
+    // 底带（0~第1排窗台）
+    const lower = new THREE.Mesh(new THREE.BoxGeometry(WALL_T, winRows[0].sill, CONFIG.FRAME_STEP), wallPanelMat);
+    lower.position.set(wx, winRows[0].sill / 2, zc); scene.add(lower);
+    // 两排窗之间的墙带（第1排窗顶 ~ 第2排窗台）
+    const midY1 = winRows[0].sill + winRows[0].h, midY2 = winRows[1].sill;
+    const midBand = new THREE.Mesh(new THREE.BoxGeometry(WALL_T, midY2 - midY1, CONFIG.FRAME_STEP), wallPanelMat);
+    midBand.position.set(wx, (midY1 + midY2) / 2, zc); scene.add(midBand);
+    // 顶带（第2排窗顶 ~ 檐口）
+    const upperH = WALL_TOP - (winRows[1].sill + winRows[1].h);
+    const upper = new THREE.Mesh(new THREE.BoxGeometry(WALL_T, upperH, CONFIG.FRAME_STEP), wallPanelMat);
+    upper.position.set(wx, winRows[1].sill + winRows[1].h + upperH / 2, zc); scene.add(upper);
+    for (const row of winRows) buildRow(row.sill, row.h);
+  }
+}
+buildSideWall(0, +1, null);          // A 列侧（墙板+窗户贯通）
+buildSideWall(W, -1, null);          // F 列侧
+
+// —— 端墙（z=0 东侧 与 z=L 西侧）：放在立柱外侧，每跨正中开卷闸门 6×6 ——
+function buildEndWall(zLine, dirIn) {
+  const wz = zLine - dirIn * 0.35;   // 立柱外侧
+  for (let i = 0; i < CONFIG.SPAN_COUNT; i++) {
+    const xc = i * CONFIG.SPAN_WIDTH + CONFIG.SPAN_WIDTH / 2;   // 每跨正中
+    // 门两侧墙板（跨边界 → 门边）
+    const sideW = (CONFIG.SPAN_WIDTH - DOOR.w) / 2;   // 7m
+    for (const sx of [xc - DOOR.w / 2 - sideW / 2, xc + DOOR.w / 2 + sideW / 2]) {
+      const seg = new THREE.Mesh(new THREE.BoxGeometry(sideW, WALL_TOP, WALL_T), wallPanelMat);
+      seg.position.set(sx, WALL_TOP / 2, wz); scene.add(seg);
+    }
+    // 门楣墙板（门顶 → 檐口）
+    const lintel = new THREE.Mesh(new THREE.BoxGeometry(DOOR.w, WALL_TOP - DOOR.h, WALL_T), wallPanelMat);
+    lintel.position.set(xc, DOOR.h + (WALL_TOP - DOOR.h) / 2, wz); scene.add(lintel);
+    // 卷闸门门板 + 横向压筋
+    const door = new THREE.Mesh(new THREE.BoxGeometry(DOOR.w, DOOR.h, WALL_T * 0.6), doorMat);
+    door.position.set(xc, DOOR.h / 2, wz); scene.add(door);
+    for (let r = 1; r < 6; r++) {
+      const rib = new THREE.Mesh(new THREE.BoxGeometry(DOOR.w, 0.1, WALL_T * 0.8), ribMat);
+      rib.position.set(xc, DOOR.h * r / 6, wz); scene.add(rib);
+    }
+  }
+}
+buildEndWall(0, +1);    // 东端（柱号 1 侧）
+buildEndWall(L, -1);    // 西端（柱号 61 侧）
+
+// —— 端墙山尖封板（檐口以上、屋面以下的三角区域） ——
+function buildGable(zLine, dirIn) {
+  const shape = new THREE.Shape();
+  shape.moveTo(0, WALL_TOP);                      // A 柱檐口
+  shape.lineTo(columnXs[2], topYs[2]);            // 屋脊左端（C 顶）
+  shape.lineTo(columnXs[3], topYs[3]);            // 屋脊右端（D 顶）
+  shape.lineTo(W, WALL_TOP);                      // F 柱檐口
+  shape.lineTo(0, WALL_TOP);
+  const mesh = new THREE.Mesh(new THREE.ShapeGeometry(shape), wallPanelMat);
+  mesh.position.set(0, 0, zLine - dirIn * 0.35);   // 与端墙同在立柱外侧
+  scene.add(mesh);
+}
+buildGable(0, +1);
+buildGable(L, -1);
+
+// ===================== 厂房边界矮墙（勾勒轮廓，不遮挡内部） =====================
+const wallMat = new THREE.MeshLambertMaterial({ color: 0xaeb8c2, transparent: true, opacity: 0.55 });
+const mkWall = (w, d, x, z) => {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, 1.5, d), wallMat);
+  m.position.set(x, 0.75, z);
+  scene.add(m);
+};
+mkWall(0.4, L, 0, cz);
+mkWall(0.4, L, W, cz);
+// 东西两侧（z=0 / z=L）矮挡板已按要求取消
+
+// ===================== 柱子编号（柱列 A-F × 编号 1-61，标在视线高度） =====================
+const EAST_AT_Z0 = true;   // z=0 端为东侧（1 号柱），向西（z 增大）编号递增；若方向反了改 false
+function makeColumnLabel(text, cw = 200) {
+  const cv = document.createElement("canvas");
+  cv.width = cw; cv.height = 84;
+  const g = cv.getContext("2d");
+  g.fillStyle = "rgba(255,255,255,0.95)";
+  g.strokeStyle = "#37424e";
+  g.lineWidth = 5;
+  const r = 16;
+  g.beginPath();
+  g.moveTo(r, 3); g.arcTo(cw - 3, 3, cw - 3, 81, r); g.arcTo(cw - 3, 81, 3, 81, r);
+  g.arcTo(3, 81, 3, 3, r); g.arcTo(3, 3, cw - 3, 3, r);
+  g.closePath(); g.fill(); g.stroke();
+  g.fillStyle = "#1c2733";
+  g.font = "600 44px Consolas, Microsoft YaHei";
+  g.textAlign = "center"; g.textBaseline = "middle";
+  g.fillText(text, cw / 2, 44);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: new THREE.CanvasTexture(cv), transparent: true, depthTest: false  // 永远可见，不被柱子遮挡
+  }));
+  sp.scale.set(CONFIG.COLUMN_SIZE, CONFIG.COLUMN_SIZE * 84 / 200, 1);   // 宽度与柱身截面一致（0.6m）
+  sp.renderOrder = 999;
+  return sp;
+}
+for (let z = 0; z <= L; z += CONFIG.FRAME_STEP) {
+  const num = EAST_AT_Z0 ? z / CONFIG.FRAME_STEP + 1 : (L - z) / CONFIG.FRAME_STEP + 1;
+  for (let i = 0; i < columnXs.length; i++) {
+    const sp = makeColumnLabel(String.fromCharCode(65 + i) + "-" + num);
+    sp.position.set(columnXs[i], 1.8, z);   // 1.8m ≈ 人视线高度
+    scene.add(sp);
+  }
+}
+
+// ===================== 跨名称 → 地面行车道式文字（白色大字印在地坪上，沿跨长方向每隔 100m 重复） =====================
+function makeFloorTextMat(text) {
+  const cv = document.createElement("canvas");
+  cv.width = 1024; cv.height = 192;
+  const g = cv.getContext("2d");
+  g.clearRect(0, 0, cv.width, cv.height);
+  g.fillStyle = "rgba(255,255,255,0.95)";
+  g.font = "700 118px Microsoft YaHei";
+  g.textAlign = "center"; g.textBaseline = "middle";
+  g.fillText(text, 512, 100);
+  const tex = new THREE.CanvasTexture(cv);
+  return new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false });
+}
+for (let i = 0; i < CONFIG.SPAN_COUNT; i++) {
+  const mat = makeFloorTextMat(ZONES[i].name);
+  const xc = i * CONFIG.SPAN_WIDTH + CONFIG.SPAN_WIDTH / 2;   // 每跨正中（行车道正中）
+  const geo = new THREE.PlaneGeometry(14, 2.6);
+  geo.rotateZ(Math.PI / 2);        // 文字宽度方向转到 z 轴（沿行车道方向拉长，像马路车道字）
+  geo.rotateX(-Math.PI / 2);       // 平铺到地面
+  for (let z = 50; z < L; z += 100) {
+    const p = new THREE.Mesh(geo, mat);
+    p.position.set(xc, 0.135, z);   // 地坪色块顶面 0.12m 之上，避免 z-fighting
+    p.renderOrder = 2;
+    scene.add(p);
+  }
+}
+
+// ===================== 行车（桥式起重机）：轨道铺在加宽纵向主梁顶面，行车骑梁运行 =====================
+const craneMat  = new THREE.MeshLambertMaterial({ color: 0xd8842a });   // 主梁（橙黄）
+const craneDark = new THREE.MeshLambertMaterial({ color: 0x37424e });   // 端梁/小车/钢丝绳
+const craneRailMat = new THREE.MeshLambertMaterial({ color: 0x2b343c });
+const corbelMat = new THREE.MeshLambertMaterial({ color: 0x5b6b7a });   // 牛腿（与钢柱同色）
+const pipeMat   = new THREE.MeshLambertMaterial({ color: 0xc23a2e });   // 消防水管（红）
+const CRANE_BEAM_TOP = CONFIG.FRAME_HEIGHT + 0.8;      // 加宽主梁顶面 12.8m
+const RAIL_TOP = CRANE_BEAM_TOP + 0.16;                // 行车轨道顶面 12.96m
+
+// —— 行车轨道：铺在加宽主梁顶面，柱线两侧各一条，600m 通长（A/F 柱外侧不设） ——
+const COL_FIRST = columnXs[0], COL_LAST = columnXs[columnXs.length - 1];
+for (const colX of columnXs) {
+  for (const dir of [-1, 1]) {
+    if ((colX === COL_FIRST && dir === -1) || (colX === COL_LAST && dir === 1)) continue;   // 厂房外墙外侧
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.16, L), craneRailMat);
+    rail.position.set(colX + dir * 0.45, CRANE_BEAM_TOP + 0.08, L / 2); scene.add(rail);
+  }
+}
+
+// —— 电缆消防水管架：保留原柱牛腿结构，每列柱线只设一条（电缆桥架 + 红色消防水管，F 列朝内） ——
+for (const colX of columnXs) {
+  const dir = colX === COL_LAST ? -1 : 1;
+  const rx = colX + dir * 0.6;
+  const tray = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.12, L), craneRailMat);      // 电缆桥架
+  tray.position.set(rx, 9.78, L / 2); scene.add(tray);
+  const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, L, 10), pipeMat);  // 消防水管
+  pipe.rotation.x = Math.PI / 2;
+  pipe.position.set(colX + dir * 0.95, 9.84, L / 2); scene.add(pipe);
+  for (let z = 0; z <= L; z += CONFIG.FRAME_STEP) {                                     // 牛腿托住桥架+水管
+    const corbel = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.45, 0.5), corbelMat);
+    corbel.position.set(colX + dir * 0.78, 9.5, z); scene.add(corbel);
+  }
+}
+
+const cranes = [];
+// —— 吊装货物：钢卷 / 辊子 / 纸筒（轴线一律与地面平行·横放，实心外观） ——
+const cargoCoilMat   = new THREE.MeshLambertMaterial({ color: 0xb9c2cb });
+const cargoCapMat    = new THREE.MeshLambertMaterial({ color: 0x6e7983, side: THREE.DoubleSide });   // 卷端面（深一档）
+const cargoHubMat    = new THREE.MeshLambertMaterial({ color: 0x2c353d, side: THREE.DoubleSide });   // 端面中心孔
+const cargoRollerMat = new THREE.MeshLambertMaterial({ color: 0x8f9aa4 });
+const cargoTubeMat   = new THREE.MeshLambertMaterial({ color: 0xe6d9be });   // 纸筒（牛皮纸白）
+const slingMat       = new THREE.MeshLambertMaterial({ color: 0xd8842a });   // 橙色吊带
+function makeCargo(type) {
+  const grp = new THREE.Group();
+  if (type === 0) {                      // 钢卷：实心圆柱横放（轴线沿 x），端面带中心孔（卷眼）
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.75, 0.9, 24), cargoCoilMat);
+    grp.add(body);
+    for (const ey of [-0.45, 0.45]) {    // 两端封盖 + 中心孔（盖面须垂直于卷轴；组体已转平，此处用 rotation.x）
+      const cap = new THREE.Mesh(new THREE.CircleGeometry(0.75, 24), cargoCapMat);
+      cap.rotation.x = Math.PI / 2; cap.position.y = ey + (ey > 0 ? 0.005 : -0.005); grp.add(cap);
+      const hub = new THREE.Mesh(new THREE.CircleGeometry(0.2, 16), cargoHubMat);
+      hub.rotation.x = Math.PI / 2; hub.position.y = ey + (ey > 0 ? 0.011 : -0.011); grp.add(hub);
+    }
+    grp.rotation.z = Math.PI / 2;        // 轴线从竖直转为水平（平行地面）
+    grp.userData = { hang: 1.36 };       // 卷中心挂在钩原点下方 1.36m
+  } else if (type === 1) {               // 辊子：细长金属圆柱 + 两端轴头（横放）
+    const r = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 3.4, 14), cargoRollerMat);
+    r.rotation.z = Math.PI / 2; grp.add(r);
+    for (const ex of [-1.5, 1.5]) {
+      const j = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.3, 10), craneDark);
+      j.rotation.z = Math.PI / 2; j.position.x = ex; grp.add(j);
+    }
+    grp.userData = { hang: 1.176 };
+  } else {                               // 纸筒：短粗纸色圆柱（横放）
+    const r = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 2.6, 18), cargoTubeMat);
+    r.rotation.z = Math.PI / 2; grp.add(r);
+    grp.userData = { hang: 1.304 };
+  }
+  return grp;
+}
+// —— 吊钩总成：钢丝绳末端 → 钩块 + 黄色横杠（吊梁）+ 钩体 + 吊具 ——
+//    钢卷：两根吊臂下垂 + 水平插销伸进卷眼挂住；辊子/纸筒：两根吊带兜住
+function makeHookAssembly(type) {
+  const hook = new THREE.Group();        // 原点 = 钢丝绳末端
+  const block = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.3, 0.34), craneDark);   // 钩块
+  block.position.y = -0.15; hook.add(block);
+  const beam = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.12, 0.14), craneMat);     // 黄色横杠（吊梁）
+  beam.position.y = -0.4; hook.add(beam);
+  const curve = new THREE.Mesh(new THREE.TorusGeometry(0.13, 0.04, 8, 14, Math.PI * 1.35), craneDark);
+  curve.rotation.y = Math.PI / 2;        // C 形钩体（横杠中央下方）
+  curve.position.y = -0.62; hook.add(curve);
+  const cargo = makeCargo(type);
+  cargo.position.y = -cargo.userData.hang; hook.add(cargo);   // 货物固定挂位（随钩整体升降）
+  if (type === 0) {
+    // 钢卷：两根吊臂从横杠两端垂到卷中心高度，末端水平插销伸进卷眼
+    const rodLen = cargo.userData.hang - 0.4;
+    for (const sx of [-0.62, 0.62]) {
+      const rod = new THREE.Mesh(new THREE.BoxGeometry(0.07, rodLen, 0.07), craneDark);
+      rod.position.set(sx, -0.4 - rodLen / 2, 0); hook.add(rod);
+      const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.55, 10), craneDark);
+      pin.rotation.z = Math.PI / 2; pin.position.set(sx - Math.sign(sx) * 0.22, -cargo.userData.hang, 0); hook.add(pin);
+    }
+  } else {
+    // 辊子/纸筒：两根吊带从横杠两端垂下（吊在货物两侧，不穿过货物正面）
+    for (const sx of [-0.62, 0.62]) {
+      const strap = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.75, 0.16), slingMat);
+      strap.position.set(sx, -0.85, 0); hook.add(strap);
+    }
+  }
+  hook.userData.cargo = cargo;
+  return hook;
+}
+for (let s = 0; s < CONFIG.SPAN_COUNT; s++) {
+  const xL = s * CONFIG.SPAN_WIDTH + 0.45, xR = (s + 1) * CONFIG.SPAN_WIDTH - 0.45;   // 两端正好压在轨道上
+  const g = new THREE.Group();
+  const girder = new THREE.Mesh(new THREE.BoxGeometry(xR - xL, 0.6, 0.55), craneMat);  // 黄色主梁直接架在轨道上
+  girder.position.y = RAIL_TOP + 0.3; g.add(girder);
+  const trolley = new THREE.Mesh(new THREE.BoxGeometry(1.7, 1.0, 1.4), craneDark);     // 小车骑主梁
+  trolley.position.y = RAIL_TOP + 1.1; g.add(trolley);
+  const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1, 6), craneDark);
+  g.add(cable);
+  const hook = makeHookAssembly(s % 3);  // 跨1 钢卷 / 跨2 辊子 / 跨3 纸筒（循环）
+  hook.userData.cargo.visible = false;
+  g.add(hook);
+  g.position.set((xL + xR) / 2, 0, 120 + s * 110);   // 初始 z 位置错开
+  scene.add(g);
+  cranes.push({ g, trolley, cable, hook, phase: s * 1.7, speed: 0.055 + s * 0.005 });
+}
+function updateCranes(t) {
+  for (const c of cranes) {
+    const ph = t * c.speed + c.phase;
+    c.g.position.z = 300 + Math.sin(ph) * 250;                           // 大车沿 z 往返（50~550m）
+    const going = Math.cos(ph) > 0;                                      // 朝 +z 行驶 = 重载，回程 = 空钩
+    c.trolley.position.x = Math.sin(t * 0.07 + c.phase * 1.3) * 7;       // 小车横移 ±7m
+    const len = going
+      ? 3.5 + (Math.sin(t * 0.09 + c.phase) + 1) * 1.5                    // 重载：钢丝绳 3.5~6.5m，货物低位
+      : 2.2 + Math.sin(t * 0.13 + c.phase) * 0.3;                         // 空钩：收得更高
+    const topY = RAIL_TOP + 0.6;                                          // 钢丝绳起点（主梁底/小车下）
+    c.cable.scale.y = len;
+    c.cable.position.y = topY - len / 2;
+    c.hook.position.y = topY - len;                                       // 吊钩总成挂绳末端（货物/吊带/钩体都在其内部）
+    c.hook.userData.cargo.visible = going;
+  }
+}
+
+// ===================== B44–B45 之字形检修钢梯（上到天车轨道梁平台 12.8m） =====================
+const railMat = new THREE.MeshLambertMaterial({ color: 0xcfd6dd });   // 护栏（浅镀锌，addRail 使用）
+const WALK_BOXES = [];   // 可站立面（楼梯踏步 / 转向平台），供 groundHeightAt 查询
+function addWalkBox(cx, cz, sx, sz, y) {
+  WALK_BOXES.push({ x1: cx - sx / 2, x2: cx + sx / 2, z1: cz - sz / 2, z2: cz + sz / 2, y });
+}
+function groundHeightAt(x, z, yRef = 0) {
+  let h = 0;   // 只取不超过脚下 0.45m 的最高面（防止从下方被台阶抬起 / 一步跨多级）
+  for (const b of WALK_BOXES) {
+    if (x >= b.x1 && x <= b.x2 && z >= b.z1 && z <= b.z2 && b.y > h && b.y <= yRef + 0.45) h = b.y;
+  }
+  return h;
+}
+const stairStepMat = new THREE.MeshLambertMaterial({ color: 0x9aa4ad });   // 镀锌踏步
+const stairPlatMat = new THREE.MeshLambertMaterial({ color: 0x6f7c88 });   // 平台/立柱
+// 楼梯护栏复用上面已有的 railMat（浅镀锌钢）
+// 沿 A→B 立一段护栏：立柱 + 上扶手(1.1m) + 中横杆，yA/yB 为两端站立面高度（可随梯段倾斜）
+function addRail(ax, az, bx, bz, yA, yB, h = 1.1) {
+  const dx = bx - ax, dz = bz - az;
+  const run = Math.hypot(dx, dz);
+  if (run < 0.05) return;
+  const dy = yB - yA;
+  const len = Math.hypot(run, dy);
+  const n = Math.max(2, Math.round(run / 1.6) + 1);         // 立柱数（约 1.6m 一根）
+  for (let i = 0; i < n; i++) {
+    const t = i / (n - 1);
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.06, h, 0.06), railMat);
+    post.position.set(ax + dx * t, yA + dy * t + h / 2, az + dz * t);
+    scene.add(post);
+  }
+  const grp = new THREE.Group();
+  grp.position.set((ax + bx) / 2, (yA + yB) / 2, (az + bz) / 2);
+  grp.rotation.y = Math.atan2(dx, dz);                      // 先转到走向
+  for (const [hy, th] of [[h, 0.075], [h * 0.5, 0.05]]) {    // 上扶手 / 中横杆
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(th, th, len), railMat);
+    bar.rotation.x = -Math.atan2(dy, run);                   // 再按坡度倾斜
+    bar.position.y = hy;
+    grp.add(bar);
+  }
+  scene.add(grp);
+}
+{
+  const xA = 22.0, xB = 24.2, W_STEP = 1.7;        // 两跑中心（x）与跑宽
+  const zA = 430.4, zB = 439.6;                    // 两跑端点（B44–B45 之间）
+  const FLIGHTS = 4, STEPS = 14, RISE_PER = 3.2;   // 4 跑 × 14 级，每跑升高 3.2m
+  const stepRise = RISE_PER / STEPS, stepRun = (zB - zA) / STEPS;
+  for (let k = 0; k < FLIGHTS; k++) {
+    const cx = k % 2 === 0 ? xA : xB;
+    const dir = k % 2 === 0 ? -1 : 1;              // 偶数跑：zB → zA；奇数跑：zA → zB
+    for (let i = 0; i < STEPS; i++) {
+      const y = (k * STEPS + i + 1) * stepRise;
+      const z = dir === -1 ? zB - (i + 0.5) * stepRun : zA + (i + 0.5) * stepRun;
+      const step = new THREE.Mesh(new THREE.BoxGeometry(W_STEP, stepRise, stepRun), stairStepMat);
+      step.position.set(cx, y - stepRise / 2, z);
+      scene.add(step);
+      addWalkBox(cx, z, W_STEP, stepRun, y);
+    }
+    // 梯段两侧斜护栏：随踏步一路升高，扶手顶面始终高出踏步 1.1m
+    const zBot = dir === -1 ? zB : zA, zTop = dir === -1 ? zA : zB;
+    for (const sx of [-1, 1]) {
+      const rx = cx + sx * (W_STEP / 2 + 0.03);
+      addRail(rx, zBot, rx, zTop, k * RISE_PER, (k + 1) * RISE_PER);
+    }
+    // 每跑顶部转向平台（跨两跑宽度）
+    const landY = (k + 1) * RISE_PER;
+    const landZ = dir === -1 ? zA - 0.5 : zB + 0.5;
+    const land = new THREE.Mesh(new THREE.BoxGeometry(4.0, 0.16, 1.4), stairPlatMat);
+    land.position.set((xA + xB) / 2, landY - 0.08, landZ);
+    scene.add(land);
+    addWalkBox((xA + xB) / 2, landZ, 4.0, 1.4, landY);
+    // 平台支撑立柱
+    for (const px of [21.1, 25.1]) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.15, landY, 0.15), stairPlatMat);
+      post.position.set(px, landY / 2, landZ);
+      scene.add(post);
+    }
+    // 平台护栏：外沿 + 东西两端头 + 两跑之间的缺口（上下梯段的通行口保持敞开）
+    const zOuter = landZ + (dir === -1 ? -0.7 : 0.7);
+    const zInner = landZ + (dir === -1 ? 0.7 : -0.7);
+    addRail(21.1, zOuter, 25.1, zOuter, landY, landY);        // 外沿
+    addRail(21.1, zOuter, 21.1, zInner, landY, landY);        // 西端头
+    addRail(25.1, zOuter, 25.1, zInner, landY, landY);        // 东端头
+    if (k === FLIGHTS - 1) addRail(21.1, zInner, 22.88, zInner, landY, landY);   // 顶层左半侧无梯段，封住
+    else addRail(22.88, zInner, 23.32, zInner, landY, landY);                    // 两跑之间的空档
+  }
+}
+
+
+// ===================== AGV 搬运车：跨 1/3/5 通道内沿 z 往返运钢卷 =====================
+const agvBodyMat = new THREE.MeshLambertMaterial({ color: 0xe8791e });
+const agvDarkMat = new THREE.MeshLambertMaterial({ color: 0x37424e });
+const agvCoilMat = new THREE.MeshLambertMaterial({ color: 0xb9c2cb });
+const agvs = [];
+for (const [s, z0, sp] of [[0, 120, 5], [2, 320, 4], [4, 480, 6]]) {
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.5, 3.0), agvBodyMat);
+  body.position.y = 0.45; g.add(body);
+  const cab = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.35, 0.9), agvDarkMat);
+  cab.position.set(0, 0.85, -0.9); g.add(cab);
+  // 空心钢卷：外侧壁 + 内孔深色壁 + 上下环形端面（轴线沿 x 横放）
+  const coil = new THREE.Group();
+  const outerWall = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.75, 0.9, 24, 1, true), agvCoilMat);
+  coil.add(outerWall);
+  const holeWall = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.36, 0.36, 0.9, 24, 1, true),
+    new THREE.MeshLambertMaterial({ color: 0x303a44, side: THREE.BackSide })
+  );
+  coil.add(holeWall);
+  const ringGeo = new THREE.RingGeometry(0.36, 0.75, 24);
+  const ringTop = new THREE.Mesh(ringGeo, agvCoilMat);
+  ringTop.rotation.x = -Math.PI / 2; ringTop.position.y = 0.45; coil.add(ringTop);
+  const ringBot = new THREE.Mesh(ringGeo, agvCoilMat);
+  ringBot.rotation.x = Math.PI / 2; ringBot.position.y = -0.45; coil.add(ringBot);
+  coil.rotation.z = Math.PI / 2;                     // 轴线沿 x（横放）
+  coil.position.set(0, 1.15, 0.5); g.add(coil);
+  const beacon = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 0.18, 8),
+    new THREE.MeshLambertMaterial({ color: 0xe8791e, emissive: 0xe8791e, emissiveIntensity: 0.9 }));
+  beacon.position.set(0, 1.12, -0.95); g.add(beacon);
+  g.position.set(s * CONFIG.SPAN_WIDTH + CONFIG.SPAN_WIDTH / 2, 0, z0);
+  scene.add(g);
+  agvs.push({ g, beacon, dir: 1, speed: sp, min: 40, max: L - 40 });
+}
+function updateAgvs(dt, t) {
+  for (const a of agvs) {
+    a.g.position.z += a.dir * a.speed * dt;
+    if (a.g.position.z > a.max) { a.g.position.z = a.max; a.dir = -1; }
+    if (a.g.position.z < a.min) { a.g.position.z = a.min; a.dir = 1; }
+    a.g.rotation.y = a.dir === 1 ? 0 : Math.PI;      // 调头朝行进方向
+    a.beacon.material.emissiveIntensity = Math.floor(t * 2.5) % 2 === 0 ? 1.2 : 0.15;  // 顶灯闪烁
+    // 接近警报：距机器人 12m 内每 0.8s 哔一声（M 键可静音；骑着的那台不响）
+    const d = Math.hypot(a.g.position.x - person.position.x, a.g.position.z - person.position.z);
+    if (a !== jumpState.riding && d < 12) {
+      a.beepT = (a.beepT || 0) - dt;
+      if (a.beepT <= 0) { playAgvBeep(); a.beepT = 0.8; }
+    } else {
+      a.beepT = 0;   // 离开范围后重新触发，再次靠近立刻响一声
+    }
+  }
+}
+
+// ===================== 巡视机器人（WASD 行走 + 第三人称跟随） =====================
+const person = new THREE.Group();
+const bodyMat  = new THREE.MeshLambertMaterial({ color: 0xdfe4e8 });  // 金属白机身
+const darkMat  = new THREE.MeshLambertMaterial({ color: 0x37424e });  // 深灰关节/骨架
+const jointMat = new THREE.MeshLambertMaterial({ color: 0x8f9aa4 });  // 关节灰
+const glowMat  = new THREE.MeshLambertMaterial({ color: 0x2bb8d8, emissive: 0x2bb8d8, emissiveIntensity: 0.9 }); // 青色发光
+const warnMat  = new THREE.MeshLambertMaterial({ color: 0xe24b4a, emissive: 0xe24b4a, emissiveIntensity: 0.9 }); // 红色警示灯
+
+// 躯干：圆角感金属箱体 + 深灰腰座
+const torso = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.62, 0.3), bodyMat);
+torso.position.y = 0.95; person.add(torso);
+const waist = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.16, 0.24), darkMat);
+waist.position.y = 0.6; person.add(waist);
+// 胸前面板：镜头 + 状态灯
+const chest = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.26, 0.04), darkMat);
+chest.position.set(0, 1.02, 0.17); person.add(chest);
+const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.05, 12), glowMat);
+lens.rotation.x = Math.PI / 2; lens.position.set(0, 1.06, 0.2); person.add(lens);
+const chestLight = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.05, 0.03), warnMat);
+chestLight.position.set(0.08, 0.97, 0.19); person.add(chestLight);
+
+// 头部：方盒 + 青色目镜条 + 天线
+const head = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.26, 0.28), bodyMat);
+head.position.y = 1.45; person.add(head);
+const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.1, 8), jointMat);
+neck.position.y = 1.3; person.add(neck);
+const visor = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.07, 0.03), glowMat);   // 目镜（朝向指示）
+visor.position.set(0, 1.47, 0.15); person.add(visor);
+const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.18, 6), jointMat);
+antenna.position.y = 1.67; person.add(antenna);
+const antennaTip = new THREE.Mesh(new THREE.SphereGeometry(0.075, 12, 12), warnMat);   // 加大：0.035 → 0.075
+antennaTip.position.y = 1.77; person.add(antennaTip);
+const antennaLight = warnMat;   // 引用材质，巡视时按节奏闪烁
+
+// 后背铭牌： canvas 写"帝国"二字，贴在躯干背面
+{
+  const cv = document.createElement("canvas");
+  cv.width = 160; cv.height = 64;
+  const g = cv.getContext("2d");
+  g.fillStyle = "#37424e";                       // 深灰底牌
+  g.fillRect(0, 0, 160, 64);
+  g.strokeStyle = "#e8b431"; g.lineWidth = 4;    // 黄色描边
+  g.strokeRect(3, 3, 154, 58);
+  g.fillStyle = "#ffd75e";                       // 金色字
+  g.font = "700 40px Microsoft YaHei";
+  g.textAlign = "center"; g.textBaseline = "middle";
+  g.fillText("帝国1号", 80, 35);
+  const backPlate = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.3, 0.15),
+    new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(cv) })
+  );
+  backPlate.rotation.y = Math.PI;                // 背面朝后（面朝 -z）
+  backPlate.position.set(0, 1.02, -0.157);       // 贴在躯干背面
+  person.add(backPlate);
+}
+
+// 巡视状态牌：跟随机器人头顶，自动巡视时显示
+const statusCv = document.createElement("canvas");
+statusCv.width = 320; statusCv.height = 90;
+const statusTex = new THREE.CanvasTexture(statusCv);
+function drawStatus() {
+  const g = statusCv.getContext("2d");
+  g.clearRect(0, 0, 320, 90);
+  g.fillStyle = "rgba(192,57,43,0.95)";                       // 红底
+  g.strokeStyle = "#ffffff"; g.lineWidth = 5;
+  const r = 20;
+  g.beginPath();
+  g.moveTo(r, 3); g.arcTo(317, 3, 317, 87, r); g.arcTo(317, 87, 3, 87, r);
+  g.arcTo(3, 87, 3, 3, r); g.arcTo(3, 3, 317, 3, r);
+  g.closePath(); g.fill(); g.stroke();
+  g.fillStyle = "#ffffff";
+  g.font = "700 44px Microsoft YaHei";
+  g.textAlign = "center"; g.textBaseline = "middle";
+  g.fillText("● 自动巡视中", 160, 47);
+  statusTex.needsUpdate = true;
+}
+drawStatus();
+const statusSp = new THREE.Sprite(new THREE.SpriteMaterial({ map: statusTex, transparent: true, depthTest: false }));
+statusSp.scale.set(0.9, 0.25, 1);
+statusSp.position.set(0, 2.15, 0);   // 头顶上方，随人移动
+statusSp.visible = false;
+statusSp.renderOrder = 999;
+person.add(statusSp);
+// 耳侧散热片
+for (const sx of [-0.18, 0.18]) {
+  const ear = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.04, 8), jointMat);
+  ear.rotation.z = Math.PI / 2; ear.position.set(sx, 1.45, 0); person.add(ear);
+}
+
+// 手臂：肩关节分组（绕肩摆动）+ 肘关节分组（小臂可弯，跑动时屈肘）
+const armPivots = [], elbowPivots = [];
+for (const sx of [-0.3, 0.3]) {
+  const pivot = new THREE.Group();
+  pivot.position.set(sx, 1.16, 0); person.add(pivot);
+  const shoulder = new THREE.Mesh(new THREE.SphereGeometry(0.07, 10, 10), jointMat);
+  pivot.add(shoulder);
+  const upperArm = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.34, 0.11), bodyMat);
+  upperArm.position.y = -0.2; pivot.add(upperArm);
+  const elbow = new THREE.Group();
+  elbow.position.y = -0.38; pivot.add(elbow);
+  elbow.add(new THREE.Mesh(new THREE.SphereGeometry(0.055, 10, 10), jointMat));
+  const foreArm = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.26, 0.1), darkMat);
+  foreArm.position.y = -0.16; elbow.add(foreArm);
+  armPivots.push(pivot);
+  elbowPivots.push(elbow);
+}
+
+// 腿：髋关节分组（绕髋摆动）+ 膝关节分组（子级，可弯曲）——大腿 + 小腿 + 足板
+const legPivots = [], kneePivots = [];
+for (const sx of [-0.13, 0.13]) {
+  const pivot = new THREE.Group();
+  pivot.position.set(sx, 0.52, 0); person.add(pivot);
+  const hip = new THREE.Mesh(new THREE.SphereGeometry(0.06, 10, 10), jointMat);
+  pivot.add(hip);
+  const thigh = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.3, 0.13), bodyMat);
+  thigh.position.y = -0.16; pivot.add(thigh);
+  const knee = new THREE.Group();
+  knee.position.y = -0.31; pivot.add(knee);
+  const kneeBall = new THREE.Mesh(new THREE.SphereGeometry(0.055, 10, 10), jointMat);
+  knee.add(kneeBall);
+  const shin = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.24, 0.11), darkMat);
+  shin.position.y = -0.10; knee.add(shin);
+  const foot = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.05, 0.2), jointMat);
+  foot.position.set(0, -0.185, 0.03); knee.add(foot);
+  legPivots.push(pivot);     // [左腿, 右腿]
+  kneePivots.push(knee);
+}
+
+// 行走动画状态：步频相位 + 摆动幅度（静止时平滑衰减为 0）；runBlend = 跑步姿态混合权重
+let walkPhase = 0, walkAmp = 0, runBlend = 0;
+person.rotation.order = "YXZ";   // 先俯仰（跑步前倾）再转向，前倾只绕自身横轴
+
+person.position.set(CONFIG.SPAN_WIDTH / 2, 0, L - 8);  // 出生点：跨1 · 原料区（右下角附近）
+scene.add(person);
+
+const personState = { yaw: Math.PI, pitch: 0, viewYaw: 0, speed: 8, runSpeed: 15, turn: 1.8, fp: false, running: false };
+// viewYaw：骑乘 AGV 时的视线偏航偏移（身体跟车头走，视线可左右自由看）
+
+// ===================== 自动巡视（P 键启停；点位/状态后续换接口数据） =====================
+// col/num = 摄像头所在柱号（如 C-12），巡视点自动取柱子旁边；非摄像头点位仍用 x/z
+const COL_X = { A: 0, B: 20, C: 40, D: 60, E: 80, F: 100 };   // 柱列 → x 坐标
+const PATROL_POINTS = [
+  { name: "1# 加热炉",       col: "C", num: 12, status: "运行", color: 0x3b6d11, cam: true, camId: "01", stream: "mystream" },
+  { name: "轧机主电机",      x: 30, z: 200, status: "运行", color: 0x3b6d11 },
+  { name: "卷取机",          col: "D", num: 35, status: "停机", color: 0xa32d2d, cam: true, camId: "02", stream: "mystream" },
+  { name: "行车轨道检查点",  x: 10, z: 470, status: "运行", color: 0x3b6d11 },
+  { name: "成品库 2# 区",    x: 80, z: 520, status: "待机", color: 0x5f5e5a },
+  { name: "辅助间配电室",    x: 8,  z: 560, status: "运行", color: 0x3b6d11 },
+];
+// 柱号 → 巡视点坐标（柱旁 3m，朝厂区中心方向偏移）
+for (const pt of PATROL_POINTS) {
+  if (pt.col) {
+    const colX = COL_X[pt.col], colZ = (pt.num - 1) * CONFIG.FRAME_STEP;
+    const dir = colX < CONFIG.PLANT_WIDTH / 2 ? 1 : -1;
+    pt.colX = colX; pt.colZ = colZ; pt.dir = dir;
+    pt.x = colX + dir * 3;
+    pt.z = colZ + 2.5;
+  }
+}
+const DWELL_SECONDS = 2;        // 普通点位停留
+const PATROL_RADIUS = 4;        // 巡视点作用半径：进圈显示红圈 + 手动走到弹摄像头画面（同步）
+let patrolMode = false;
+let patrolIdx = 0;
+let patrolPhase = "walk";     // walk | dwell
+let patrolTimer = 0;
+let patrolDist = 0;
+
+const patrolHud = document.getElementById("patrol-hud");
+function refreshPatrolHud() {
+  if (!patrolMode) { patrolHud.textContent = "自动巡视：未启动（按 P 开启）"; return; }
+  const pt = PATROL_POINTS[patrolIdx];
+  const phase = patrolPhase === "walk"
+    ? `前往中（剩余 ${Math.max(0, Math.round(patrolDist))}m）`
+    : (pt.cam ? "观察画面中（点 ✕ 关闭并继续）" : `查看中 ${Math.ceil(patrolTimer)}s`);
+  patrolHud.textContent = `自动巡视 ${patrolIdx + 1}/${PATROL_POINTS.length} · ${pt.name} · ${phase}`;
+}
+
+// 到位指示：脚下红色圆环（替代原来的大状态气泡）
+const ringMesh = new THREE.Mesh(
+  new THREE.RingGeometry(0.9, 1.6, 40),
+  new THREE.MeshBasicMaterial({ color: 0xe24b4a, side: THREE.DoubleSide, transparent: true, opacity: 0.85, depthWrite: false })
+);
+ringMesh.rotation.x = -Math.PI / 2;
+ringMesh.position.y = 0.18;   // 高于跨区地坪色块顶面（0.12m），避免被地板盖住
+ringMesh.renderOrder = 500;   // 半透明色块之后绘制
+ringMesh.visible = false;
+scene.add(ringMesh);
+
+// 视频小窗（WebRTC WHEP 拉流；无信号自动回落模拟画面）
+const camPanel = document.getElementById("cam-panel");
+const camTitle = document.getElementById("cam-title");
+const camTs = document.getElementById("cam-ts");
+const camVideo = document.getElementById("cam-video");
+const camMock = document.getElementById("cam-mock");
+const camNote = document.getElementById("cam-note");
+let camTsTimer = null;
+let whepPc = null;
+let activeCamIdx = -1;            // 当前打开画面的点位索引；-1 = 未打开
+const camClosedSet = new Set();   // 手动关闭过的点位（走远后重置，防止立即重弹）
+
+function stopWhep() {
+  if (whepPc) { try { whepPc.close(); } catch (e) {} whepPc = null; }
+  camVideo.srcObject = null;
+  camVideo.style.display = "none";
+  camMock.style.display = "block";
+}
+
+async function startWhep(streamName) {
+  stopWhep();
+  camNote.textContent = "正在连接 WebRTC …";
+  const pc = new RTCPeerConnection();
+  whepPc = pc;
+  pc.addTransceiver("video", { direction: "recvonly" });
+  pc.addTransceiver("audio", { direction: "recvonly" });
+  pc.ontrack = ev => {
+    camVideo.srcObject = ev.streams[0];
+    camVideo.style.display = "block";
+    camMock.style.display = "none";
+  };
+  pc.onconnectionstatechange = () => {
+    if (["failed", "disconnected"].includes(pc.connectionState)) {
+      camVideo.style.display = "none";
+      camMock.style.display = "block";
+      camNote.textContent = "信号中断 · 显示模拟画面";
+    }
+  };
+  const offer = await pc.createOffer();
+  await pc.setLocalDescription(offer);
+  await new Promise(resolve => {
+    if (pc.iceGatheringState === "complete") return resolve();
+    const check = () => { if (pc.iceGatheringState === "complete") { pc.removeEventListener("icegatheringstatechange", check); resolve(); } };
+    pc.addEventListener("icegatheringstatechange", check);
+    setTimeout(resolve, 1500);   // 本机候选很快，超时兜底
+  });
+  const resp = await fetch(`http://localhost:8889/${streamName}/whep`, {
+    method: "POST",
+    headers: { "Content-Type": "application/sdp" },
+    body: pc.localDescription.sdp,
+  });
+  if (!resp.ok) throw new Error("WHEP HTTP " + resp.status);
+  await pc.setRemoteDescription({ type: "answer", sdp: await resp.text() });
+}
+
+function showCamPanel(pt, idx) {
+  if (activeCamIdx === idx) return;   // 已在显示该点位画面
+  activeCamIdx = idx;
+  camTitle.textContent = "CAM-" + pt.camId + " · " + pt.name;
+  camPanel.style.display = "block";
+  clearInterval(camTsTimer);
+  const tick = () => { camTs.textContent = new Date().toLocaleString("sv-SE").replace("T", " ") + "  CAM-" + pt.camId; };
+  tick();
+  camTsTimer = setInterval(tick, 500);
+  if (pt.stream) {
+    startWhep(pt.stream).catch(err => {
+      console.error("[WHEP] 连接失败详情:", err);
+      camNote.textContent = "连接失败: " + (err && err.message ? err.message : err) + " · 显示模拟画面";
+    });
+  } else {
+    camNote.textContent = "模拟画面 · 未配置视频源";
+  }
+}
+function hideCamPanel() {
+  if (activeCamIdx === -1) return;
+  camPanel.style.display = "none";
+  clearInterval(camTsTimer);
+  stopWhep();
+  activeCamIdx = -1;
+}
+// 关闭按钮：断开画面；自动巡视时由此触发前往下一个点位
+document.getElementById("cam-close").addEventListener("click", () => {
+  if (activeCamIdx >= 0) camClosedSet.add(activeCamIdx);
+  hideCamPanel();
+});
+
+// 双击画面区域：全屏 / 退出全屏
+camPanel.addEventListener("dblclick", e => {
+  if (e.target.id === "cam-close") return;   // 避免双击按钮时误触
+  if (document.fullscreenElement) {
+    document.exitFullscreen();
+  } else {
+    (camPanel.requestFullscreen || camPanel.webkitRequestFullscreen || (() => {})).call(camPanel);
+  }
+});
+
+// 信息面板：点标题折叠 / 展开（默认折叠，只留标题条）
+const infoPanel = document.getElementById("info-panel");
+const infoTitle = document.getElementById("info-title");
+const infoBody = document.getElementById("info-body");
+infoPanel.classList.add("collapsed");
+infoTitle.addEventListener("click", () => {
+  const open = infoBody.style.display !== "none";
+  infoBody.style.display = open ? "none" : "block";
+  infoPanel.classList.toggle("collapsed", open);
+  infoTitle.textContent = open ? "厂房 3D 布局 ▸" : "厂房 3D 布局 ▾";
+});
+
+// 摄像头（挂在柱子高处 8.5m，白色机身 + 横臂朝厂区中心伸出；现实摄像头在 3D 中的示意位置）
+const camArmMat = new THREE.MeshLambertMaterial({ color: 0x37424e });
+const camBodyMat = new THREE.MeshLambertMaterial({ color: 0xf2f4f6 });   // 白色机身，醒目
+const camLensMat = new THREE.MeshLambertMaterial({ color: 0x1d2733 });
+// 红底白字小标签
+function makeCamLabel(text) {
+  const cv = document.createElement("canvas");
+  cv.width = 300; cv.height = 56;
+  const g = cv.getContext("2d");
+  g.fillStyle = "#c0392b";
+  const r = 10;
+  g.beginPath();
+  g.moveTo(r, 2); g.arcTo(298, 2, 298, 54, r); g.arcTo(298, 54, 2, 54, r);
+  g.arcTo(2, 54, 2, 2, r); g.arcTo(2, 2, 298, 2, r);
+  g.closePath(); g.fill();
+  g.fillStyle = "#ffffff";
+  g.font = "600 30px Microsoft YaHei";
+  g.textAlign = "center"; g.textBaseline = "middle";
+  g.fillText(text, 150, 29);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: new THREE.CanvasTexture(cv), transparent: true, depthTest: false
+  }));
+  sp.scale.set(3.4, 0.64, 1);
+  sp.renderOrder = 999;
+  return sp;
+}
+for (const pt of PATROL_POINTS) {
+  if (!pt.cam) continue;
+  const mountX = pt.colX + pt.dir * 1.1;   // 横臂末端位置（离柱身 1.1m）
+  // 横臂：从柱身水平伸出
+  const arm = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.14, 0.14), camArmMat);
+  arm.position.set(pt.colX + pt.dir * 0.55, 8.5, pt.colZ);
+  scene.add(arm);
+  // 球机：白色机身 + 深色镜头
+  const camHead = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.26, 0.3), camBodyMat);
+  camHead.position.set(mountX, 8.35, pt.colZ);
+  scene.add(camHead);
+  const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.06, 12), camLensMat);
+  lens.rotation.z = Math.PI / 2;
+  lens.position.set(mountX - pt.dir * 0.28, 8.35, pt.colZ);
+  scene.add(lens);
+  const sp = makeCamLabel("● CAM-" + pt.camId + " 柱" + pt.col + "-" + pt.num);
+  sp.position.set(mountX, 9.2, pt.colZ);
+  scene.add(sp);
+}
+const keys = {};
+let followMode = false;
+
+function normKey(e) {
+  const k = e.key.toLowerCase();
+  if (k === "arrowup") return "w";
+  if (k === "arrowdown") return "s";
+  if (k === "arrowleft") return "a";
+  if (k === "arrowright") return "d";
+  return k;
+}
+// ===================== 脚步声（Web Audio 合成，无需音频文件） =====================
+let audioCtx = null, robotMuted = false, lastStepIdx = 0;
+function ensureAudio() {
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (audioCtx.state === "suspended") audioCtx.resume();   // 浏览器要求首次交互后才能出声
+}
+function playStep() {
+  if (!audioCtx || robotMuted) return;
+  const t = audioCtx.currentTime;
+  const vol = 1 + runBlend * 0.7;                 // 跑步落地更重
+  // 低频落脚"咚"
+  const osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
+  osc.type = "sine";
+  osc.frequency.setValueAtTime(95 + runBlend * 20, t);
+  osc.frequency.exponentialRampToValueAtTime(45, t + 0.08);
+  gain.gain.setValueAtTime(0.15 * vol, t);
+  gain.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
+  osc.connect(gain).connect(audioCtx.destination);
+  osc.start(t); osc.stop(t + 0.13);
+  // 金属机械"咔哒"（衰减噪声过带通）
+  const len = Math.floor(audioCtx.sampleRate * 0.05);
+  const buf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2);
+  const noise = audioCtx.createBufferSource();
+  noise.buffer = buf;
+  const bp = audioCtx.createBiquadFilter();
+  bp.type = "bandpass"; bp.frequency.value = 900; bp.Q.value = 1.5;
+  const ng = audioCtx.createGain(); ng.gain.value = 0.08 * vol;
+  noise.connect(bp).connect(ng).connect(audioCtx.destination);
+  noise.start(t);
+}
+
+// AGV 接近警报（方波哔哔声，类似倒车雷达）
+function playAgvBeep() {
+  if (!audioCtx || robotMuted) return;
+  const t = audioCtx.currentTime;
+  const osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
+  osc.type = "square"; osc.frequency.value = 980;
+  gain.gain.setValueAtTime(0.001, t);
+  gain.gain.exponentialRampToValueAtTime(0.1, t + 0.02);
+  gain.gain.exponentialRampToValueAtTime(0.001, t + 0.4);
+  osc.connect(gain).connect(audioCtx.destination);
+  osc.start(t); osc.stop(t + 0.45);
+}
+
+addEventListener("keydown", e => {
+  ensureAudio();                          // 首次按键激活音频（浏览器策略要求用户交互）
+  const k = normKey(e);
+  keys[k] = true;
+  if (k === "m") { robotMuted = !robotMuted; return; }   // M 静音切换
+  if (k === "p") {
+    patrolMode = !patrolMode;
+    if (patrolMode) { followMode = true; patrolPhase = "walk"; releasePointerLock(); }   // 巡视朝向由导航接管，解锁鼠标
+    else hideCamPanel();
+    refreshPatrolHud();
+    return;
+  }
+  if ("wasd".includes(k) && k.length === 1) {
+    followMode = true;
+    if (patrolMode) { patrolMode = false; hideCamPanel(); refreshPatrolHud(); }  // 手动操作接管
+    if (document.pointerLockElement !== canvasEl) canvasEl.requestPointerLock(); // 按走键自动锁定鼠标
+  }
+  if (k === "n") { toggleNight(); return; }              // N 昼夜切换
+  if (k === "c") { personState.fp = !personState.fp; return; }   // C 一/三人称
+  if (k === "k") { e.preventDefault(); beginKick(); return; }     // K 长按蓄力踢球（松开在 keyup）
+  if (k === "r") { recallBall(); return; }                        // R 足球召回脚边
+  if (k === " ") {                                               // Space 跳跃 / 上下车
+    e.preventDefault();
+    if (jumpState.riding) {                                      // 骑乘中 → 跳下车
+      jumpState.riding = null;
+      jumpState.onGround = false;
+      jumpState.vy = 4.5;
+      jumpState.grace = 1.0;                                     // 1 秒内不再自动上车，避免落地瞬间又骑回去
+      personState.yaw = jumpState.carYaw || personState.yaw;     // 落地朝向 = 车头方向（视线回正）
+      personState.viewYaw = 0;
+      jumpState.y = 0.9;
+    } else if (jumpState.onGround) {                             // 地面 → 跳起
+      jumpState.onGround = false;
+      jumpState.vy = 6.5;
+    }
+    return;
+  }
+  if (k === "v") { followMode = false; releasePointerLock(); controls.target.set(cx, 0, cz); }
+});
+addEventListener("keyup", e => {
+  const k = normKey(e);
+  keys[k] = false;
+  if (k === "k") endKick();     // 松开 K = 出脚（力量按蓄力时长结算）
+});
+
+// ===================== 鼠标锁定（Pointer Lock）：点击画面把鼠标锁在屏幕中心，FPS 式转向 =====================
+const canvasEl = renderer.domElement;
+canvasEl.addEventListener("click", () => {
+  if (followMode && !patrolMode && document.pointerLockElement !== canvasEl) {
+    canvasEl.requestPointerLock();
+  }
+});
+document.addEventListener("pointerlockchange", () => {
+  const locked = document.pointerLockElement === canvasEl;
+  document.getElementById("crosshair").style.display = locked ? "block" : "none";   // 准星随锁定显隐
+  if (!locked) for (const k in keys) keys[k] = false;   // 解锁时松开所有按键，防止卡键
+});
+function releasePointerLock() {
+  if (document.pointerLockElement === canvasEl) document.exitPointerLock();
+}
+
+// 鼠标移动 → 左右看（转向）+ 抬头 / 低头（锁定后光标居中，转多快都不会"跑出屏幕"）
+addEventListener("mousemove", e => {
+  if (!followMode || patrolMode) return;
+  if (jumpState.riding) {
+    personState.viewYaw += -e.movementX * 0.0026;             // 骑乘：只转视线，身体跟车头
+  } else {
+    personState.yaw += -e.movementX * 0.0026;                 // 行走：直接转向
+  }
+  personState.pitch += -e.movementY * 0.0022;                 // 鼠标上移 = 抬头
+  personState.pitch = Math.max(-0.35, Math.min(1.0, personState.pitch));  // 俯仰限位
+});
+
+let patrolPath = [];          // 直角路径（中间拐点 + 目标点），不走斜线
+
+// 规划直角路径：先沿厂房长度方向(z)直走到目标档位，再沿宽度方向(x)拐进目标柱位
+function planPathTo(pt) {
+  const px = person.position.x, pz = person.position.z;
+  const across = Math.abs(pt.x - px) > 0.8, along = Math.abs(pt.z - pz) > 0.8;
+  if (across && along) patrolPath = [{ x: px, z: pt.z }, { x: pt.x, z: pt.z }];
+  else patrolPath = [{ x: pt.x, z: pt.z }];
+}
+
+// 朝一个路点行走（转向平滑 + 前进），返回剩余距离
+function stepToward(wx, wz, dt) {
+  const dx = wx - person.position.x, dz = wz - person.position.z;
+  const dist = Math.hypot(dx, dz);
+  const targetYaw = Math.atan2(dx, dz);
+  let diff = targetYaw - personState.yaw;
+  while (diff > Math.PI) diff -= 2 * Math.PI;
+  while (diff < -Math.PI) diff += 2 * Math.PI;
+  const maxTurn = personState.turn * dt;
+  personState.yaw += Math.max(-maxTurn, Math.min(maxTurn, diff));
+  if (Math.abs(diff) < 0.5 && dist > 0.4) {
+    person.position.x += Math.sin(personState.yaw) * personState.speed * dt;
+    person.position.z += Math.cos(personState.yaw) * personState.speed * dt;
+    person.position.x = Math.max(1, Math.min(W - 1, person.position.x));
+    person.position.z = Math.max(1, Math.min(L - 1, person.position.z));
+  }
+  return dist;
+}
+
+function updatePatrol(dt) {
+  if (!patrolMode) return;
+  const pt = PATROL_POINTS[patrolIdx];
+  if (patrolPhase === "walk") {
+    if (!patrolPath.length) planPathTo(pt);
+    const wp = patrolPath[0];
+    const dist = stepToward(wp.x, wp.z, dt);
+    // 剩余距离 = 当前段 + 后续段之和（HUD 显示用）
+    let remain = dist;
+    for (let i = 0; i + 1 < patrolPath.length; i++) {
+      remain += Math.hypot(patrolPath[i + 1].x - patrolPath[i].x, patrolPath[i + 1].z - patrolPath[i].z);
+    }
+    patrolDist = remain;
+    if (dist <= 0.6) {
+      patrolPath.shift();
+      if (!patrolPath.length) {
+        patrolPhase = "dwell";
+        if (pt.cam) showCamPanel(pt, patrolIdx);    // 弹摄像头画面，等用户点关闭
+        else patrolTimer = DWELL_SECONDS;           // 普通点位停留 2 秒
+      }
+    }
+  } else {
+    if (pt.cam) {
+      // 摄像头点位：画面一直显示，点「关闭并继续」后才走下一个点
+      if (activeCamIdx !== patrolIdx) {
+        patrolIdx = (patrolIdx + 1) % PATROL_POINTS.length;
+        patrolPhase = "walk";
+        planPathTo(PATROL_POINTS[patrolIdx]);
+      }
+    } else {
+      patrolTimer -= dt;
+      if (patrolTimer <= 0) {
+        patrolIdx = (patrolIdx + 1) % PATROL_POINTS.length;
+        patrolPhase = "walk";
+        planPathTo(PATROL_POINTS[patrolIdx]);
+      }
+    }
+  }
+  person.rotation.y = personState.yaw;
+}
+
+function updatePerson(dt) {
+  if (!followMode || patrolMode || jumpState.riding) { personState.running = false; return; }
+  let mv = 0, strafe = 0;                       // mv: 前后 · strafe: 左右平移
+  if (keys.w) mv += 1;
+  if (keys.s) mv -= 1;
+  if (keys.a) strafe += 1;                      // A = 向左平移（身体左侧 = 局部 +x）
+  if (keys.d) strafe -= 1;                      // D = 向右平移
+  // Shift = 跑步（只有向前跑才加速；后退/平移仍是走）
+  personState.running = !!keys.shift && mv > 0 && jumpState.onGround;
+  const spd = personState.running ? personState.runSpeed : personState.speed;
+  if (mv !== 0 || strafe !== 0) {
+    const norm = Math.hypot(mv, strafe);        // 斜向（W+D）归一化，速度不叠加
+    const yaw = personState.yaw;
+    const dx = (Math.sin(yaw) * mv + Math.cos(yaw) * strafe) / norm * spd * dt;
+    const dz = (Math.cos(yaw) * mv - Math.sin(yaw) * strafe) / norm * spd * dt;
+    const nx = person.position.x + dx, nz = person.position.z + dz;
+    // 站在楼梯/平台上时护栏挡人：走出边缘会被拦住（按空格跳起仍可跳下去）
+    const curG = groundHeightAt(person.position.x, person.position.z, jumpState.y);
+    const inAir = !jumpState.onGround || jumpState.y > curG + 0.05;
+    if (!inAir && curG > 0.6 && groundHeightAt(nx, nz, jumpState.y) < curG - 0.6) {
+      if (groundHeightAt(nx, person.position.z, jumpState.y) >= curG - 0.6) person.position.x = nx;   // 沿护栏滑动
+      if (groundHeightAt(person.position.x, nz, jumpState.y) >= curG - 0.6) person.position.z = nz;
+    } else {
+      person.position.x = nx;
+      person.position.z = nz;
+    }
+    person.position.x = Math.max(1, Math.min(W - 1, person.position.x));
+    person.position.z = Math.max(1, Math.min(L - 1, person.position.z));
+  }
+  person.rotation.y = personState.yaw;
+
+  // 手动走到摄像头点位附近也自动弹画面（半径内触发，走远自动收起）
+  for (let i = 0; i < PATROL_POINTS.length; i++) {
+    const pt = PATROL_POINTS[i];
+    if (!pt.cam) continue;
+    const dist = Math.hypot(pt.x - person.position.x, pt.z - person.position.z);
+    if (dist <= PATROL_RADIUS && !camClosedSet.has(i)) {
+      showCamPanel(pt, i);
+    } else if (dist > PATROL_RADIUS + 2) {
+      camClosedSet.delete(i);   // 走远后允许下次再弹
+      if (activeCamIdx === i) hideCamPanel();
+    }
+  }
+}
+
+// ===================== 跳跃与骑乘（空格：跳起；跳到 AGV 上 = 骑乘随车移动；再按空格跳下车） =====================
+// jumpState.y = 脚底世界高度（支撑面来自 groundHeightAt：地坪 0 / 楼梯踏步 / 平台）
+const GRAVITY = 18;   // 重力加速度 m/s²
+const jumpState = { onGround: true, vy: 0, y: 0, riding: null, grace: 0 };
+function updateJump(dt) {
+  jumpState.grace = Math.max(0, jumpState.grace - dt);
+  if (jumpState.riding) {
+    // 骑乘：锁定在 AGV 尾部平台（车尾 z=-1.4，车身顶面 0.75m），身体朝向跟车头，视线可左右看
+    const a = jumpState.riding;
+    jumpState.y = 0.75;
+    person.position.x = a.g.position.x + Math.sin(a.g.rotation.y) * (-1.4);
+    person.position.z = a.g.position.z + Math.cos(a.g.rotation.y) * (-1.4);
+    personState.yaw = a.g.rotation.y + personState.viewYaw;   // 相机/朝向 = 车头方向 + 视线偏移
+    person.rotation.y = a.g.rotation.y;                       // 身体始终朝车头
+    jumpState.carYaw = a.g.rotation.y;
+    return;
+  }
+  const floorY = groundHeightAt(person.position.x, person.position.z, jumpState.y);
+  if (jumpState.onGround) {
+    if (floorY < jumpState.y - 0.45) {          // 走出平台/楼梯边缘 → 开始自由下落
+      jumpState.onGround = false;
+      jumpState.vy = 0;
+    } else {
+      jumpState.y = floorY;                     // 贴地 / 自动上台阶（0.2m 一级）
+      return;
+    }
+  }
+  jumpState.y += jumpState.vy * dt;
+  jumpState.vy -= GRAVITY * dt;
+  // 下落途中：水平落在 AGV 上（2m 内）且高度足够 → 跳上车
+  if (jumpState.vy < 0 && jumpState.grace === 0 && jumpState.y < 3) {
+    for (const a of agvs) {
+      const d = Math.hypot(a.g.position.x - person.position.x, a.g.position.z - person.position.z);
+      if (d < 2.0 && jumpState.y >= 0.5) {
+        jumpState.riding = a;
+        jumpState.onGround = true; jumpState.vy = 0;
+        personState.viewYaw = 0;                                   // 上车时视线回正
+        followMode = true;
+        if (patrolMode) { patrolMode = false; hideCamPanel(); refreshPatrolHud(); }   // 骑乘接管巡视
+        return;
+      }
+    }
+  }
+  if (jumpState.y <= 0) { jumpState.y = 0; jumpState.vy = 0; jumpState.onGround = true; }
+}
+
+function updateCamera(dt) {
+  if (!followMode) {
+    controls.enabled = true;
+    person.visible = true;   // 切回鸟瞰时确保机器人可见（从第一人称切出）
+    controls.update();
+    return;
+  }
+  controls.enabled = false;
+  const yaw = personState.yaw;
+  const fwd = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
+  // 第一人称：相机贴在机器人头部，隐藏机身
+  if (personState.fp) {
+    person.visible = false;
+    camera.position.set(person.position.x + fwd.x * 0.25, jumpState.y + 1.62, person.position.z + fwd.z * 0.25);
+    camera.lookAt(
+      person.position.x + fwd.x * 14,
+      jumpState.y + 1.62 + Math.sin(personState.pitch) * 14,
+      person.position.z + fwd.z * 14
+    );
+    return;
+  }
+  person.visible = true;
+  const back = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
+  // 相机贴近人身后（8m / 高 3m），视线朝前方远处抬升，便于看清前方高处
+  const camTarget = person.position.clone().addScaledVector(back, 8).add(new THREE.Vector3(0, 3, 0));
+  camera.position.lerp(camTarget, 1 - Math.exp(-8 * dt));
+  camera.lookAt(
+    person.position.x + fwd.x * 14,
+    jumpState.y + 1.0 + Math.sin(personState.pitch) * 14,   // pitch 抬升/压低视线（随台阶高度上移）
+    person.position.z + fwd.z * 14
+  );
+}
+
+// ===================== 足球（K 键蓄力右腿踢出：飞行 / 落地弹跳 / 地面滚动） =====================
+const BALL_R = 0.22, FLOOR_Y = 0.12;          // 球半径 / 地坪色块顶面高度
+const BALL_REST_Y = FLOOR_Y + BALL_R;         // 球静止时球心高度
+const ballGrp = new THREE.Group();
+let ballMesh;                                  // 球面网格（滚动自转只转它，挤压形变留在 ballGrp 上）
+{
+  // 球面纹：白底 + 黑色五边形（canvas 生成，不依赖贴图文件）
+  const cv = document.createElement("canvas");
+  cv.width = cv.height = 256;
+  const g2 = cv.getContext("2d");
+  g2.fillStyle = "#f7f8f9"; g2.fillRect(0, 0, 256, 256);
+  const penta = (cx, cy, r, rot) => {
+    g2.beginPath();
+    for (let i = 0; i < 5; i++) {
+      const a = rot + (i * Math.PI * 2) / 5 - Math.PI / 2;
+      const px = cx + Math.cos(a) * r, py = cy + Math.sin(a) * r;
+      i ? g2.lineTo(px, py) : g2.moveTo(px, py);
+    }
+    g2.closePath(); g2.fill();
+  };
+  g2.fillStyle = "#232a31";
+  const rows = [[26, 3, 0.35], [74, 4, 0.0], [123, 3, 0.35], [172, 4, 0.0], [220, 3, 0.35]];
+  for (const [ry, cnt, rot] of rows)
+    for (let i = 0; i < cnt; i++) penta((256 / cnt) * (i + 0.5), ry, 16, rot);
+  const tex = new THREE.CanvasTexture(cv);
+  ballMesh = new THREE.Mesh(
+    new THREE.SphereGeometry(BALL_R, 24, 18),
+    new THREE.MeshLambertMaterial({ map: tex })
+  );
+  ballGrp.add(ballMesh);
+}
+ballGrp.position.set(10, BALL_REST_Y, 585);   // 出生点：跨1 原料区，机器人前方约 7m
+scene.add(ballGrp);
+// 落地阴影：贴着地坪，球越高越大越淡
+const ballShadow = new THREE.Mesh(
+  new THREE.CircleGeometry(BALL_R, 20),
+  new THREE.MeshBasicMaterial({ color: 0x0d1218, transparent: true, opacity: 0.25, depthWrite: false })
+);
+ballShadow.rotation.x = -Math.PI / 2;
+ballShadow.renderOrder = 400;
+scene.add(ballShadow);
+
+const ballState = { v: new THREE.Vector3(), squash: 0, grounded: true };
+
+// —— 球的可落地面：默认地坪 0.12m；落/滚到楼梯踏步、转向平台上则取该面高度 ——
+function ballFloorAt(x, z, yBottom) {
+  let g = FLOOR_Y;
+  for (const b of WALK_BOXES) {
+    if (x >= b.x1 && x <= b.x2 && z >= b.z1 && z <= b.z2 && b.y > g && b.y <= yBottom + 0.55) g = b.y;
+  }
+  return g;
+}
+// —— 钢柱碰撞：球心进入「柱截面外扩一个球半径」的方框 → 沿最浅穿透轴推出并反弹 ——
+const BALL_COL_HALF = CONFIG.COLUMN_SIZE / 2;
+function ballCollideColumns(p, v) {
+  if (p.y - BALL_R > CONFIG.FRAME_HEIGHT) return;            // 高于柱顶（12m）不参与
+  const reach = BALL_COL_HALF + BALL_R;
+  const xi = Math.round(p.x / CONFIG.SPAN_WIDTH);
+  const zi = Math.round(p.z / CONFIG.FRAME_STEP);
+  const zMax = Math.round(L / CONFIG.FRAME_STEP);
+  for (let i = xi - 1; i <= xi + 1; i++) {
+    if (i < 0 || i > CONFIG.SPAN_COUNT) continue;
+    for (let j = zi - 1; j <= zi + 1; j++) {
+      if (j < 0 || j > zMax) continue;
+      const cxp = i * CONFIG.SPAN_WIDTH, czp = j * CONFIG.FRAME_STEP;
+      const dx = p.x - cxp, dz = p.z - czp;
+      if (Math.abs(dx) >= reach || Math.abs(dz) >= reach) continue;
+      if (Math.abs(dx) >= Math.abs(dz)) {                    // x 向穿透更浅 → 从 x 侧弹开
+        p.x = cxp + (dx < 0 ? -reach : reach);
+        v.x = (dx < 0 ? -1 : 1) * Math.abs(v.x) * 0.55;
+        v.z *= 0.9;
+      } else {                                               // 从 z 侧弹开
+        p.z = czp + (dz < 0 ? -reach : reach);
+        v.z = (dz < 0 ? -1 : 1) * Math.abs(v.z) * 0.55;
+        v.x *= 0.9;
+      }
+      if (Math.hypot(v.x, v.z) > 2.5) playBallThud(0.35);    // 撞柱闷响
+      ballState.squash = Math.max(ballState.squash, 0.2);
+    }
+  }
+}
+function ballDistToPerson() {
+  return Math.hypot(ballGrp.position.x - person.position.x, ballGrp.position.z - person.position.z);
+}
+// 球物理：重力 → 撞柱/撞墙回弹 → 落面弹跳/顺台阶滚上（带挤压形变）→ 滚动摩擦 → 滚动自转
+function updateBall(dt) {
+  const p = ballGrp.position, v = ballState.v;
+  const wasGrounded = ballState.grounded;
+  v.y -= GRAVITY * dt;
+  p.addScaledVector(v, dt);
+  ballCollideColumns(p, v);                            // 撞钢柱：推出 + 反弹
+  if (p.x < 0.5)        { p.x = 0.5;     v.x = Math.abs(v.x) * 0.55; }   // 撞厂房边界回弹
+  if (p.x > W - 0.5)    { p.x = W - 0.5; v.x = -Math.abs(v.x) * 0.55; }
+  if (p.z < 0.5)        { p.z = 0.5;     v.z = Math.abs(v.z) * 0.55; }
+  if (p.z > L - 0.5)    { p.z = L - 0.5; v.z = -Math.abs(v.z) * 0.55; }
+  // 当前水平位置的可站面（地坪 / 楼梯踏步 / 平台）
+  const floorY = ballFloorAt(p.x, p.z, p.y - BALL_R);
+  const restY = floorY + BALL_R;
+  ballState.grounded = false;
+  if (p.y <= restY) {
+    p.y = restY;
+    if (v.y < -1.2) {                                  // 落得快 → 弹起 + 压扁
+      const impact = -v.y;
+      v.y = impact * 0.45;
+      v.x *= 0.86; v.z *= 0.86;
+      ballState.squash = Math.min(0.5, impact * 0.05);
+      playBallThud(Math.min(1, impact / 12));
+    } else {                                           // 慢慢贴面 → 纯滚动
+      v.y = 0;
+      ballState.grounded = true;
+    }
+  } else if (wasGrounded && v.y <= 0.02 && p.y - restY < 0.7) {
+    // 滚上台阶：前方踏面抬高了 → 球贴着新面平滑抬起（限速 5.5m/s，像顺台阶滚上去）
+    p.y = Math.min(restY, p.y + 5.5 * dt);
+    v.y = 0;
+    ballState.grounded = true;
+  }
+  if (ballState.grounded) {                            // 贴面滚动摩擦
+    const sp0 = Math.hypot(v.x, v.z);
+    if (sp0 > 0) {
+      const ns = Math.max(0, sp0 - 2.0 * dt) * (1 - 0.4 * dt);   // 线性 + 比例衰减，最终停住
+      v.x *= ns / sp0; v.z *= ns / sp0;
+    }
+  }
+  // 滚动自转：转轴 = 上方向 × 速度，角速度 = 速度 / 半径（只转网格，保证挤压轴始终竖直）
+  const sp = Math.hypot(v.x, v.z);
+  if (sp > 0.02) {
+    const axis = new THREE.Vector3(v.z / sp, 0, -v.x / sp);
+    ballMesh.quaternion.premultiply(
+      new THREE.Quaternion().setFromAxisAngle(axis, (sp / BALL_R) * dt)
+    );
+  }
+  // 挤压形变回弹
+  ballState.squash *= Math.exp(-9 * dt);
+  const sq = ballState.squash;
+  ballGrp.scale.set(1 + sq * 0.55, 1 - sq, 1 + sq * 0.55);
+  // 阴影跟随：贴在球正下方的那个面（地坪 / 踏步 / 平台）
+  const shadowGround = ballFloorAt(p.x, p.z, p.y - BALL_R);
+  const h = Math.max(0, p.y - (shadowGround + BALL_R));
+  ballShadow.position.set(p.x, shadowGround + 0.02, p.z);
+  ballShadow.scale.setScalar(1 + h * 0.12);
+  ballShadow.material.opacity = 0.26 / (1 + h * 0.2);
+}
+
+// —— 踢球：按住 K 蓄力（约 1.1s 蓄满），松开右脚抽出；按得越久力量越大 ——
+const KICK_RANGE = 2.4;      // 能够踢到球的水平距离
+const KICK_CHARGE = 1.1;     // 蓄满所需秒数
+const KICK_ANIM = 0.42;      // 出脚动画时长
+const KICK_LEG = 0;          // 踢球腿：0 = 屏幕左侧那条腿，1 = 另一侧（改这个数字即可换腿）
+const kickState = { charging: false, power: 0, anim: 0, tipT: 0, tipMsg: "", pending: 0, pendingT: 0 };
+const kickHud  = document.getElementById("kick-hud");
+const kickFill = document.getElementById("kick-fill");
+const kickPct  = document.getElementById("kick-pct");
+const kickTip  = document.getElementById("kick-tip");
+function setKickTip(msg, dur) {
+  if (kickState.tipMsg !== msg) { kickTip.textContent = msg; kickState.tipMsg = msg; }
+  kickTip.style.display = "block";
+  kickState.tipT = dur;
+}
+function beginKick() {
+  if (kickState.charging || kickState.anim > 0) return;        // 长按产生的重复 keydown 忽略
+  if (jumpState.riding || !jumpState.onGround) return;          // 空中 / 骑车上不能踢
+  if (ballDistToPerson() > KICK_RANGE + 8) { setKickTip("足球在 8m 开外，先走近几米", 1.6); return; }
+  kickState.charging = true;
+  kickState.power = 0;
+  kickHud.style.display = "block";
+  kickTip.style.display = "none";
+}
+function endKick() {
+  if (!kickState.charging) return;
+  kickState.charging = false;
+  kickHud.style.display = "none";
+  const power = kickState.power;
+  kickState.power = 0;
+  kickState.anim = KICK_ANIM;                                   // 没踢到球也抽一下腿
+  if (ballDistToPerson() > KICK_RANGE) { setKickTip("够不到球，再靠近一点", 1.4); return; }
+  kickState.pending = power;                                    // 等脚摆到触球位置再真正踢出
+  kickState.pendingT = 0.13 - runBlend * 0.05;                  // 跑动中出脚更快，避免冲过头
+}
+// 触球瞬间：沿机器人朝向施加冲量
+function applyKick(power) {
+  if (ballDistToPerson() > KICK_RANGE + 1.2) return;            // 已经跑过头，这脚踢空了
+  const yaw = personState.yaw;
+  const speed = 5 + power * 17 + runBlend * 5;                  // 跑动带速度踢，球飞得更远
+  ballState.v.set(Math.sin(yaw) * speed, 1.6 + power * 6.6, Math.cos(yaw) * speed);
+  ballGrp.position.y = Math.max(ballGrp.position.y, ballFloorAt(ballGrp.position.x, ballGrp.position.z, ballGrp.position.y - BALL_R) + BALL_R + 0.02);
+  ballState.squash = 0.3;
+  playBallKick(power);
+  setKickTip(power > 0.78 ? "一脚爆射！" : power > 0.42 ? "踢出去了" : "轻巧一推", 1.2);
+}
+function recallBall() {                                         // R 键：把球捡回脚边
+  const yaw = personState.yaw;
+  const bx = person.position.x + Math.sin(yaw) * 2.0;
+  const bz = person.position.z + Math.cos(yaw) * 2.0;
+  // 落到与机器人同一层的面（站在楼梯/平台上也能捡回）
+  ballGrp.position.set(bx, ballFloorAt(bx, bz, person.position.y + 0.35) + BALL_R, bz);
+  ballState.v.set(0, 0, 0); ballState.squash = 0; ballState.grounded = true;
+  setKickTip("足球已捡回脚边", 1.4);
+}
+// 踢球声：低频"砰" + 皮革"啪"
+function playBallKick(power) {
+  if (!audioCtx || robotMuted) return;
+  const t = audioCtx.currentTime;
+  const osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
+  osc.type = "triangle";
+  osc.frequency.setValueAtTime(190 + power * 120, t);
+  osc.frequency.exponentialRampToValueAtTime(48, t + 0.12);
+  gain.gain.setValueAtTime(0.001, t);
+  gain.gain.exponentialRampToValueAtTime(0.16 + power * 0.18, t + 0.008);
+  gain.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+  osc.connect(gain).connect(audioCtx.destination);
+  osc.start(t); osc.stop(t + 0.24);
+  const len = Math.floor(audioCtx.sampleRate * 0.06);
+  const buf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3);
+  const src = audioCtx.createBufferSource(); src.buffer = buf;
+  const bp = audioCtx.createBiquadFilter();
+  bp.type = "bandpass"; bp.frequency.value = 1400; bp.Q.value = 1.1;
+  const ng = audioCtx.createGain(); ng.gain.value = 0.1 + power * 0.12;
+  src.connect(bp).connect(ng).connect(audioCtx.destination);
+  src.start(t);
+}
+// 落地弹跳声：闷响，越重越响
+function playBallThud(vol) {
+  if (!audioCtx || robotMuted) return;
+  const t = audioCtx.currentTime;
+  const osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
+  osc.type = "sine";
+  osc.frequency.setValueAtTime(210, t);
+  osc.frequency.exponentialRampToValueAtTime(68, t + 0.09);
+  gain.gain.setValueAtTime(0.001, t);
+  gain.gain.exponentialRampToValueAtTime(0.025 + vol * 0.11, t + 0.006);
+  gain.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
+  osc.connect(gain).connect(audioCtx.destination);
+  osc.start(t); osc.stop(t + 0.16);
+}
+
+// ===================== 小地图（右侧俯视缩略图：跨区/行车/AGV/巡视点/机器人） =====================
+const miniCv = document.getElementById("minimap");
+function drawMinimap() {
+  const g = miniCv.getContext("2d");
+  const sc = 0.6, ox = 8, oz = 10;    // 100m→60px、600m→360px，统一比例
+  g.clearRect(0, 0, miniCv.width, miniCv.height);
+  for (let i = 0; i < CONFIG.SPAN_COUNT; i++) {          // 5 跨地坪色块
+    g.globalAlpha = 0.35;
+    g.fillStyle = "#" + ZONES[i].color.toString(16).padStart(6, "0");
+    g.fillRect(ox + i * CONFIG.SPAN_WIDTH * sc, oz, CONFIG.SPAN_WIDTH * sc, L * sc);
+  }
+  g.globalAlpha = 1;
+  g.strokeStyle = "#8fa0b0"; g.lineWidth = 1;
+  g.strokeRect(ox, oz, W * sc, L * sc);
+  g.strokeStyle = "#e8842a"; g.lineWidth = 1.5;          // 行车：橙色横线
+  for (const c of cranes) {
+    const y = oz + c.g.position.z * sc;
+    g.beginPath();
+    g.moveTo(ox + (c.xC - 9.5) * sc, y); g.lineTo(ox + (c.xC + 9.5) * sc, y);
+    g.stroke();
+  }
+  g.fillStyle = "#e8791e";                               // AGV：橙点
+  for (const a of agvs) {
+    g.beginPath();
+    g.arc(ox + a.g.position.x * sc, oz + a.g.position.z * sc, 2.2, 0, 7);
+    g.fill();
+  }
+  for (const pt of PATROL_POINTS) {                      // 巡视点：摄像头红点 / 普通点空心圈
+    g.beginPath();
+    g.arc(ox + pt.x * sc, oz + pt.z * sc, 2.4, 0, 7);
+    if (pt.cam) { g.fillStyle = "#e24b4a"; g.fill(); }
+    else { g.strokeStyle = "#4a5a68"; g.lineWidth = 1.2; g.stroke(); }
+  }
+  g.fillStyle = "#ffffff"; g.strokeStyle = "#3a4550"; g.lineWidth = 1;   // 足球：白点黑边
+  g.beginPath();
+  g.arc(ox + ballGrp.position.x * sc, oz + ballGrp.position.z * sc, 2.6, 0, 7);
+  g.fill(); g.stroke();
+  const rx = ox + person.position.x * sc, rz = oz + person.position.z * sc;
+  g.strokeStyle = "#0aa8c8"; g.lineWidth = 2;            // 机器人：青点 + 朝向线
+  g.beginPath();
+  g.moveTo(rx, rz);
+  g.lineTo(rx + Math.sin(personState.yaw) * 9, rz + Math.cos(personState.yaw) * 9);
+  g.stroke();
+  g.fillStyle = "#0aa8c8";
+  g.beginPath(); g.arc(rx, rz, 3.2, 0, 7); g.fill();
+}
+
+// ===================== 渲染循环与自适应 =====================
+window.addEventListener("resize", () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+const clock = new THREE.Clock();
+(function animate() {
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  // 天线警示灯：自动巡视进行中按 0.5s 节奏闪烁，平时常亮；状态牌同步显示/隐藏
+  antennaLight.emissiveIntensity = patrolMode
+    ? (Math.floor(clock.elapsedTime / 0.5) % 2 === 0 ? 1.4 : 0.05)
+    : 0.9;
+  statusSp.visible = patrolMode;
+  // 行走动画：按本轮实际位移判断是否迈步，四肢关节联动
+  const px0 = person.position.x, pz0 = person.position.z;
+  updatePatrol(dt);
+  updatePerson(dt);
+  updateCranes(clock.elapsedTime);   // 行车：大车往返 / 小车横移 / 吊钩升降
+  updateAgvs(dt, clock.elapsedTime); // AGV：通道内往返运卷 + 顶灯闪烁
+  updateJump(dt);                    // 跳跃物理 / 骑乘锁定（在 AGV 更新之后，位置零延迟）
+  updateBall(dt);                    // 足球：飞行 / 弹跳 / 滚动 / 自转
+  // 踢球：蓄力推进 + 力度条 + 靠近提示
+  if (kickState.charging) {
+    kickState.power = Math.min(1, kickState.power + dt / KICK_CHARGE);
+    kickFill.style.width = (kickState.power * 100).toFixed(0) + "%";
+    kickPct.textContent = Math.round(kickState.power * 100) + "%";
+  }
+  if (kickState.anim > 0) kickState.anim = Math.max(0, kickState.anim - dt);
+  if (kickState.pendingT > 0) {                            // 出腿 0.13s 后触球
+    kickState.pendingT -= dt;
+    if (kickState.pendingT <= 0) applyKick(kickState.pending);
+  }
+  if (kickState.tipT > 0) kickState.tipT = Math.max(0, kickState.tipT - dt);
+  if (!kickState.charging) {
+    if (kickState.tipT > 0) {
+      kickTip.style.display = "block";                       // 临时提示还挂着
+    } else if (!jumpState.riding && jumpState.onGround && ballDistToPerson() <= KICK_RANGE) {
+      setKickTip("长按 K 蓄力 · 松开右腿踢球", 0);            // 站在球边：常驻玩法提示
+    } else if (kickTip.style.display === "block") {
+      kickTip.style.display = "none";
+      kickState.tipMsg = "";
+    }
+  }
+  updateCamera(dt);
+  const moved = Math.hypot(person.position.x - px0, person.position.z - pz0);
+  const walking = moved > 1e-4 && jumpState.onGround && !jumpState.riding;   // 腾空/骑乘时不算迈步
+  walkAmp += ((walking ? 1 : 0) - walkAmp) * Math.min(1, dt * 8);   // 幅度平滑过渡
+  runBlend += (((personState.running && walking) ? 1 : 0) - runBlend) * Math.min(1, dt * 6);  // 跑步姿态混合
+  if (walking) walkPhase += dt * (9 + runBlend * 5);                     // 跑起来步频更快
+  const amp = 0.55 + runBlend * 0.42;                                    // 髋摆幅：走 0.55 → 跑 0.97
+  const swing = Math.sin(walkPhase) * amp * walkAmp;
+  const kneeAmp = 0.55 + runBlend * 0.62;                                // 跑起来抬膝/后踢更高
+  const kneeL = Math.max(0, Math.sin(walkPhase + 1.0)) * kneeAmp * walkAmp;
+  const kneeR = Math.max(0, Math.sin(walkPhase + 1.0 + Math.PI)) * kneeAmp * walkAmp;
+  legPivots[0].rotation.x = swing;          // 左腿前摆时右腿后摆
+  legPivots[1].rotation.x = -swing;
+  kneePivots[0].rotation.x = kneeL;         // 膝盖只向后弯
+  kneePivots[1].rotation.x = kneeR;
+  const armAmp = 0.8 + runBlend * 0.4;      // 跑步时手臂摆幅更大
+  armPivots[0].rotation.x = -swing * armAmp;   // 手臂与同侧腿反向摆
+  armPivots[1].rotation.x = swing * armAmp;
+  elbowPivots[0].rotation.x = -1.3 * runBlend;  // 跑步屈肘 ≈ 75°
+  elbowPivots[1].rotation.x = -1.3 * runBlend;
+  person.rotation.x = -0.17 * runBlend;         // 跑步身体前倾
+  // 踢球动作：蓄力时踢球腿后收屈膝，松开后快速前抽再收回（覆盖该腿行走姿态）
+  if (kickState.charging) {
+    legPivots[KICK_LEG].rotation.x = 0.18 + 0.5 * kickState.power;
+    kneePivots[KICK_LEG].rotation.x = 0.75 * kickState.power;
+  } else if (kickState.anim > 0) {
+    const t = 1 - kickState.anim / KICK_ANIM;               // 0 → 1 进度
+    let hipX, kneeX;
+    if (t < 0.32) {                                          // 后收 → 前踢（加速）
+      const u = t / 0.32;
+      hipX = 0.68 - 2.35 * u * u;
+      kneeX = 0.75 * (1 - u);
+    } else {                                                 // 收腿回位
+      const u = (t - 0.32) / 0.68;
+      hipX = -1.67 * (1 - u) * (1 - u);
+      kneeX = 0.55 * u;
+    }
+    legPivots[KICK_LEG].rotation.x = hipX;
+    kneePivots[KICK_LEG].rotation.x = kneeX;
+  }
+  person.position.y = jumpState.y + Math.abs(Math.sin(walkPhase)) * (0.04 + runBlend * 0.06) * walkAmp;  // 跳跃高度 + 迈步起伏（跑步起伏更大）
+  // 脚步声：与迈步动画同步——相位每越过 π（一次落脚）且确实在走时播放
+  const stepIdx = Math.floor(walkPhase / Math.PI);
+  if (stepIdx !== lastStepIdx) {
+    if (walkAmp > 0.25) playStep();
+    lastStepIdx = stepIdx;
+  }
+  ringMesh.position.x = person.position.x;   // 红圈始终贴着人物脚下
+  ringMesh.position.z = person.position.z;
+  // 红圈统一判定：距任一巡视点 PATROL_RADIUS 内就显示（与摄像头画面触发同半径，同步出现）
+  let nearPoint = false;
+  for (const pt of PATROL_POINTS) {
+    if (Math.hypot(pt.x - person.position.x, pt.z - person.position.z) <= PATROL_RADIUS) { nearPoint = true; break; }
+  }
+  ringMesh.visible = nearPoint;
+  if (patrolMode) refreshPatrolHud();
+  drawMinimap();                     // 小地图刷新
+  renderer.render(scene, camera);
+})();
+</script>
+</body>
+</html>
