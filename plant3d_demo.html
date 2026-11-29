@@ -186,58 +186,76 @@ for (let i = 0; i < CONFIG.SPAN_COUNT; i++) {
   scene.add(slab);
 }
 
+// ===================== 静态几何实例化基础设施 =====================
+// 把同几何体+同材质的大量静态构件合并成 1 个 InstancedMesh，绘制次数从数千降到十几次。
+// 结构变化只需改 CONFIG 参数：下面各段仍按参数循环生成，putInst 只是把「建 Mesh」换成「收矩阵」。
+const UNIT_BOX = new THREE.BoxGeometry(1, 1, 1);
+const instanceBuckets = new Map();   // key = geo.uuid|mat.uuid → { geo, mat, matrices[] }
+const _dummy = new THREE.Object3D();
+function putInst(geo, mat, x, y, z, sx = 1, sy = 1, sz = 1, rx = 0, ry = 0, rz = 0) {
+  const key = geo.uuid + "|" + mat.uuid;
+  let b = instanceBuckets.get(key);
+  if (!b) { b = { geo, mat, matrices: [] }; instanceBuckets.set(key, b); }
+  _dummy.position.set(x, y, z);
+  _dummy.rotation.set(rx, ry, rz);
+  _dummy.scale.set(sx, sy, sz);
+  _dummy.updateMatrix();
+  b.matrices.push(_dummy.matrix.clone());
+}
+function flushInstances() {
+  let total = 0;
+  for (const b of instanceBuckets.values()) {
+    const im = new THREE.InstancedMesh(b.geo, b.mat, b.matrices.length);
+    b.matrices.forEach((m, i) => im.setMatrixAt(i, m));
+    im.instanceMatrix.needsUpdate = true;
+    im.frustumCulled = false;   // 实例散布整栋厂房，关闭视锥剔除避免包围盒误判
+    scene.add(im);
+    total += b.matrices.length;
+  }
+  console.log("[plant3d] 静态实例化:", instanceBuckets.size, "批 /", total, "个构件");
+  instanceBuckets.clear();
+}
+
 // ===================== 钢架（每 10m 一榀：钢柱 + 横梁） =====================
 const steelMat = new THREE.MeshLambertMaterial({ color: 0x5b6b7a });
-const colGeo = new THREE.BoxGeometry(CONFIG.COLUMN_SIZE, CONFIG.FRAME_HEIGHT, CONFIG.COLUMN_SIZE);
-const beamGeo = new THREE.BoxGeometry(W + CONFIG.COLUMN_SIZE, 0.4, 0.4);
 const columnXs = [];
 for (let x = 0; x <= CONFIG.SPAN_COUNT; x++) columnXs.push(x * CONFIG.SPAN_WIDTH);
 
 for (let z = 0; z <= L; z += CONFIG.FRAME_STEP) {
   for (const x of columnXs) {
-    const col = new THREE.Mesh(colGeo, steelMat);
-    col.position.set(x, CONFIG.FRAME_HEIGHT / 2, z);
-    scene.add(col);
+    putInst(UNIT_BOX, steelMat, x, CONFIG.FRAME_HEIGHT / 2, z,
+      CONFIG.COLUMN_SIZE, CONFIG.FRAME_HEIGHT, CONFIG.COLUMN_SIZE);
   }
   // 12m 主桁梁：仅首榀（1）和末榀（61）保留，中间榀不设横向连接
   if (z === 0 || z === L) {
-    const beam = new THREE.Mesh(beamGeo, steelMat);
-    beam.position.set(cx, CONFIG.FRAME_HEIGHT, z);
-    scene.add(beam);
+    putInst(UNIT_BOX, steelMat, cx, CONFIG.FRAME_HEIGHT, z, W + CONFIG.COLUMN_SIZE, 0.4, 0.4);
   }
 }
 
 // 纵向主梁（加宽）：六列柱线各一根，600m 通长，坐于柱顶；顶面铺行车轨道（见行车段）
 for (const x of columnXs) {
-  const beam = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.8, L), steelMat);
-  beam.position.set(x, CONFIG.FRAME_HEIGHT + 0.4, cz);   // 柱顶 12m，梁高 0.8 → 顶面 12.8m
-  scene.add(beam);
+  putInst(UNIT_BOX, steelMat, x, CONFIG.FRAME_HEIGHT + 0.4, cz, 1.4, 0.8, L);   // 柱顶 12m，梁高 0.8 → 顶面 12.8m
 }
 
 // ===================== 三角形屋顶支架（柱顶延伸 + 斜梁成坡） =====================
 // 六列柱顶支架高度：中间 C/D 3m，次中间 B/E 2m，最边上 A/F 1m → 中间高两边低的人字形屋顶
 const POST_HEIGHTS = [5, 7, 9, 9, 7, 5];   // 对应 A B C D E F：边5m、次中间7m、中间9m（屋脊21m、檐口17m）
 const postMat = new THREE.MeshLambertMaterial({ color: 0x4e5d6c });
-const postGeo = POST_HEIGHTS.map(h => new THREE.BoxGeometry(0.3, h, 0.3));
 const rafterMat = new THREE.MeshLambertMaterial({ color: 0x6b7a89 });
 
 // 在两点之间架一根斜梁（x-y 平面内）
 function addRafter(x1, y1, x2, y2, z) {
   const dx = x2 - x1, dy = y2 - y1;
   const len = Math.hypot(dx, dy);
-  const beam = new THREE.Mesh(new THREE.BoxGeometry(len, 0.22, 0.22), rafterMat);
-  beam.position.set((x1 + x2) / 2, (y1 + y2) / 2, z);
-  beam.rotation.z = Math.atan2(dy, dx);
-  scene.add(beam);
+  putInst(UNIT_BOX, rafterMat, (x1 + x2) / 2, (y1 + y2) / 2, z,
+    len, 0.22, 0.22, 0, 0, Math.atan2(dy, dx));
 }
 
 const topYs = POST_HEIGHTS.map(h => CONFIG.FRAME_HEIGHT + h);   // 各柱顶支架顶面高度
 for (let z = 0; z <= L; z += CONFIG.FRAME_STEP) {
   // 柱顶支架
   columnXs.forEach((x, i) => {
-    const post = new THREE.Mesh(postGeo[i], postMat);
-    post.position.set(x, CONFIG.FRAME_HEIGHT + POST_HEIGHTS[i] / 2, z);
-    scene.add(post);
+    putInst(UNIT_BOX, postMat, x, CONFIG.FRAME_HEIGHT + POST_HEIGHTS[i] / 2, z, 0.3, POST_HEIGHTS[i], 0.3);
   });
   // 斜梁连接相邻支架顶（A→B→C→(平)→D→E→F），形成坡屋面轮廓
   for (let i = 0; i + 1 < columnXs.length; i++) {
@@ -245,27 +263,19 @@ for (let z = 0; z <= L; z += CONFIG.FRAME_STEP) {
   }
   // 水平横连系杆：檐口通长（A→F）、次中间高度（B→E）—— 仅首榀和末榀保留，中间榀不设
   if (z === 0 || z === L) {
-    const tieEave = new THREE.Mesh(new THREE.BoxGeometry(W, 0.18, 0.18), rafterMat);
-    tieEave.position.set(cx, topYs[0], z);
-    scene.add(tieEave);
-    const tieMid = new THREE.Mesh(new THREE.BoxGeometry(columnXs[4] - columnXs[1], 0.18, 0.18), rafterMat);
-    tieMid.position.set((columnXs[1] + columnXs[4]) / 2, topYs[1], z);
-    scene.add(tieMid);
+    putInst(UNIT_BOX, rafterMat, cx, topYs[0], z, W, 0.18, 0.18);
+    putInst(UNIT_BOX, rafterMat, (columnXs[1] + columnXs[4]) / 2, topYs[1], z, columnXs[4] - columnXs[1], 0.18, 0.18);
   }
 }
 // 纵向檩条：沿每列柱顶支架高度通长布置（6 条）
 for (let i = 0; i < columnXs.length; i++) {
-  const purlin = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.25, L), postMat);
-  purlin.position.set(columnXs[i], topYs[i], cz);
-  scene.add(purlin);
+  putInst(UNIT_BOX, postMat, columnXs[i], topYs[i], cz, 0.25, 0.25, L);
 }
 // 坡面中间檩条：每段坡（含平脊）中间再补一道横向檩条，坡面上也有横向连接
 for (let i = 0; i + 1 < columnXs.length; i++) {
   const midX = (columnXs[i] + columnXs[i + 1]) / 2;
   const midY = (topYs[i] + topYs[i + 1]) / 2;
-  const purlin = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.25, L), postMat);
-  purlin.position.set(midX, midY, cz);
-  scene.add(purlin);
+  putInst(UNIT_BOX, postMat, midX, midY, cz, 0.25, 0.25, L);
 }
 
 // 屋面盖板（浅蓝色压型板风格，完全不透明）
@@ -275,10 +285,8 @@ const roofMat = new THREE.MeshLambertMaterial({
 for (let i = 0; i + 1 < columnXs.length; i++) {
   const x1 = columnXs[i], x2 = columnXs[i + 1];
   const y1 = topYs[i], y2 = topYs[i + 1];
-  const panel = new THREE.Mesh(new THREE.BoxGeometry(x2 - x1 - 0.3, 0.08, L), roofMat);
-  panel.position.set((x1 + x2) / 2, (y1 + y2) / 2 + 0.12, cz);
-  panel.rotation.z = Math.atan2(y2 - y1, x2 - x1);
-  scene.add(panel);
+  putInst(UNIT_BOX, roofMat, (x1 + x2) / 2, (y1 + y2) / 2 + 0.12, cz,
+    x2 - x1 - 0.3, 0.08, L, 0, 0, Math.atan2(y2 - y1, x2 - x1));
 }
 
 // ===================== 厂房工矿照明灯（每跨中间，每隔两柱即 20m 一盏；按跨分组可控开关） =====================
@@ -305,17 +313,17 @@ for (let s = 0; s < CONFIG.SPAN_COUNT; s++) {
   spanLampOn.push(true);
   spanLampLights.push([]);
 }
+const rodGeoLamp   = new THREE.CylinderGeometry(0.04, 0.04, LAMP_DROP, 6);
+const shadeGeoLamp = new THREE.CylinderGeometry(0.28, 1.0, 0.65, 12, 1, true);
+const discGeoLamp  = new THREE.CylinderGeometry(0.85, 0.85, 0.06, 12);
 for (let s = 0; s < CONFIG.SPAN_COUNT; s++) {
   const lampX = s * CONFIG.SPAN_WIDTH + CONFIG.SPAN_WIDTH / 2;   // 每跨正中
   const yRoof = roofYAt(lampX);
   for (let z = CONFIG.FRAME_STEP; z < L; z += CONFIG.FRAME_STEP * 2) {   // 每 20m 一盏
     const yLamp = yRoof - LAMP_DROP;
-    const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, LAMP_DROP, 6), rodMat2);
-    rod.position.set(lampX, yRoof - LAMP_DROP / 2, z); scene.add(rod);
-    const shade = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 1.0, 0.65, 12, 1, true), lampShadeMat);
-    shade.position.set(lampX, yLamp - 0.15, z); scene.add(shade);
-    const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 0.85, 0.06, 12), spanLampMats[s]);
-    disc.position.set(lampX, yLamp - 0.5, z); scene.add(disc);
+    putInst(rodGeoLamp, rodMat2, lampX, yRoof - LAMP_DROP / 2, z);
+    putInst(shadeGeoLamp, lampShadeMat, lampX, yLamp - 0.15, z);
+    putInst(discGeoLamp, spanLampMats[s], lampX, yLamp - 0.5, z);
     if (z % 100 === 10) {   // 每 100m 布一盏真实点光源（30 盏，性能与效果平衡）
       const pl = new THREE.PointLight(0xffe2a8, lampLightIntensity(true), 34, 1.6);
       pl.position.set(lampX, yLamp - 0.8, z);
@@ -396,30 +404,24 @@ function buildSideWall(xLine, dirIn, skipZ) {
         const wStart = z0 + off - WIN.w / 2, wEnd = z0 + off + WIN.w / 2;
         const segW = wStart - segStart;
         if (segW > 0.05) {
-          const seg = new THREE.Mesh(new THREE.BoxGeometry(WALL_T, h, segW), wallPanelMat);
-          seg.position.set(wx, sill + h / 2, (segStart + wStart) / 2); scene.add(seg);
+          putInst(UNIT_BOX, wallPanelMat, wx, sill + h / 2, (segStart + wStart) / 2, WALL_T, h, segW);
         }
-        const glass = new THREE.Mesh(new THREE.BoxGeometry(WALL_T * 0.6, h, WIN.w), glassMat);
-        glass.position.set(wx, sill + h / 2, z0 + off); scene.add(glass);
+        putInst(UNIT_BOX, glassMat, wx, sill + h / 2, z0 + off, WALL_T * 0.6, h, WIN.w);
         segStart = wEnd;
       }
       const tailW = z0 + CONFIG.FRAME_STEP - segStart;
       if (tailW > 0.05) {
-        const seg = new THREE.Mesh(new THREE.BoxGeometry(WALL_T, h, tailW), wallPanelMat);
-        seg.position.set(wx, sill + h / 2, (segStart + z0 + CONFIG.FRAME_STEP) / 2); scene.add(seg);
+        putInst(UNIT_BOX, wallPanelMat, wx, sill + h / 2, (segStart + z0 + CONFIG.FRAME_STEP) / 2, WALL_T, h, tailW);
       }
     };
     // 底带（0~第1排窗台）
-    const lower = new THREE.Mesh(new THREE.BoxGeometry(WALL_T, winRows[0].sill, CONFIG.FRAME_STEP), wallPanelMat);
-    lower.position.set(wx, winRows[0].sill / 2, zc); scene.add(lower);
+    putInst(UNIT_BOX, wallPanelMat, wx, winRows[0].sill / 2, zc, WALL_T, winRows[0].sill, CONFIG.FRAME_STEP);
     // 两排窗之间的墙带（第1排窗顶 ~ 第2排窗台）
     const midY1 = winRows[0].sill + winRows[0].h, midY2 = winRows[1].sill;
-    const midBand = new THREE.Mesh(new THREE.BoxGeometry(WALL_T, midY2 - midY1, CONFIG.FRAME_STEP), wallPanelMat);
-    midBand.position.set(wx, (midY1 + midY2) / 2, zc); scene.add(midBand);
+    putInst(UNIT_BOX, wallPanelMat, wx, (midY1 + midY2) / 2, zc, WALL_T, midY2 - midY1, CONFIG.FRAME_STEP);
     // 顶带（第2排窗顶 ~ 檐口）
     const upperH = WALL_TOP - (winRows[1].sill + winRows[1].h);
-    const upper = new THREE.Mesh(new THREE.BoxGeometry(WALL_T, upperH, CONFIG.FRAME_STEP), wallPanelMat);
-    upper.position.set(wx, winRows[1].sill + winRows[1].h + upperH / 2, zc); scene.add(upper);
+    putInst(UNIT_BOX, wallPanelMat, wx, winRows[1].sill + winRows[1].h + upperH / 2, zc, WALL_T, upperH, CONFIG.FRAME_STEP);
     for (const row of winRows) buildRow(row.sill, row.h);
   }
 }
@@ -434,18 +436,14 @@ function buildEndWall(zLine, dirIn) {
     // 门两侧墙板（跨边界 → 门边）
     const sideW = (CONFIG.SPAN_WIDTH - DOOR.w) / 2;   // 7m
     for (const sx of [xc - DOOR.w / 2 - sideW / 2, xc + DOOR.w / 2 + sideW / 2]) {
-      const seg = new THREE.Mesh(new THREE.BoxGeometry(sideW, WALL_TOP, WALL_T), wallPanelMat);
-      seg.position.set(sx, WALL_TOP / 2, wz); scene.add(seg);
+      putInst(UNIT_BOX, wallPanelMat, sx, WALL_TOP / 2, wz, sideW, WALL_TOP, WALL_T);
     }
     // 门楣墙板（门顶 → 檐口）
-    const lintel = new THREE.Mesh(new THREE.BoxGeometry(DOOR.w, WALL_TOP - DOOR.h, WALL_T), wallPanelMat);
-    lintel.position.set(xc, DOOR.h + (WALL_TOP - DOOR.h) / 2, wz); scene.add(lintel);
+    putInst(UNIT_BOX, wallPanelMat, xc, DOOR.h + (WALL_TOP - DOOR.h) / 2, wz, DOOR.w, WALL_TOP - DOOR.h, WALL_T);
     // 卷闸门门板 + 横向压筋
-    const door = new THREE.Mesh(new THREE.BoxGeometry(DOOR.w, DOOR.h, WALL_T * 0.6), doorMat);
-    door.position.set(xc, DOOR.h / 2, wz); scene.add(door);
+    putInst(UNIT_BOX, doorMat, xc, DOOR.h / 2, wz, DOOR.w, DOOR.h, WALL_T * 0.6);
     for (let r = 1; r < 6; r++) {
-      const rib = new THREE.Mesh(new THREE.BoxGeometry(DOOR.w, 0.1, WALL_T * 0.8), ribMat);
-      rib.position.set(xc, DOOR.h * r / 6, wz); scene.add(rib);
+      putInst(UNIT_BOX, ribMat, xc, DOOR.h * r / 6, wz, DOOR.w, 0.1, WALL_T * 0.8);
     }
   }
 }
@@ -477,6 +475,9 @@ const mkWall = (w, d, x, z) => {
 mkWall(0.4, L, 0, cz);
 mkWall(0.4, L, W, cz);
 // 东西两侧（z=0 / z=L）矮挡板已按要求取消
+
+// 静态几何收口：把上面收集的钢架/屋顶/灯具/墙体一次性生成为 InstancedMesh
+flushInstances();
 
 // ===================== 柱子编号（柱列 A-F × 编号 1-61，标在视线高度） =====================
 const EAST_AT_Z0 = true;   // z=0 端为东侧（1 号柱），向西（z 增大）编号递增；若方向反了改 false
