@@ -49,6 +49,27 @@
   #kick-tip { position: fixed; bottom: 26px; left: 50%; transform: translateX(-50%); z-index: 11;
     background: rgba(28,39,51,0.84); color: #fff; border-radius: 6px; padding: 5px 12px;
     font-size: 12px; display: none; white-space: nowrap; }
+  /* 诗赏析弹屏：走近有赏析的诗柱自动弹出（L 键开关） */
+  #poem-modal { position: fixed; inset: 0; z-index: 30; display: none;
+    align-items: center; justify-content: center; background: rgba(8,12,16,0.45); }
+  #poem-card { width: 900px; max-width: 94vw; background: rgba(24,30,37,0.94);
+    border: 1px solid #3a4652; border-radius: 14px; box-shadow: 0 10px 40px rgba(0,0,0,0.45);
+    color: #e8edf2; padding: 20px 26px 14px; position: relative; }
+  #poem-card .pc-head { display: flex; align-items: baseline; gap: 12px;
+    border-bottom: 1px solid #35414d; padding-bottom: 10px; margin-bottom: 12px; }
+  #pm-title { font-family: KaiTi, STKaiti, serif; font-size: 28px; color: #ffd54f; font-weight: 700; }
+  #pm-poet { font-size: 14px; color: #9fb2c0; }
+  .pc-body { display: flex; gap: 18px; }
+  #pm-lines { writing-mode: vertical-rl; font-family: KaiTi, STKaiti, serif; font-size: 24px;
+    line-height: 1.8; letter-spacing: 8px; color: #fff; max-height: 360px;
+    padding-left: 8px; border-left: 2px solid rgba(255,213,79,0.35); }
+  #pm-lines div { padding-right: 12px; }
+  .pc-right { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+  #pm-img { width: 100%; height: auto; border-radius: 8px;
+    border: 1px solid #3a4652; display: none; }
+  #pm-apprec { font-size: 14px; line-height: 1.75; color: #c8d3dc; text-align: justify;
+    max-height: 150px; overflow: auto; }
+  .pc-foot { margin-top: 10px; font-size: 11px; color: #7a8896; text-align: right; }
   /* 鼠标锁定准星：屏幕中心小点 */
   #crosshair { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 12;
     width: 6px; height: 6px; border-radius: 50%; background: rgba(255,255,255,0.9);
@@ -74,17 +95,31 @@
     <div id="cam-mock"><div class="scan"></div><div class="cam-note" id="cam-note">模拟画面 · 无信号时显示</div><div class="cam-ts" id="cam-ts"></div></div>
   </div>
 </div>
-<div class="hint">W/S 前进后退 · A/D 左右平移 · <b>Shift 跑步</b> · 按走键自动锁定鼠标 · Space 跳跃/上下车（骑 AGV 时鼠标可左右看） · <b>长按 K 蓄力踢球（R 召回球）</b> · P 自动巡视 · V 切换鸟瞰 · C 一/三人称 · N 昼夜 · M 声音静音 &nbsp;|&nbsp; 鸟瞰：左键旋转 · 滚轮缩放 · 右键平移</div>
+<div class="hint">W/S 前进后退 · A/D 左右平移 · <b>Shift 跑步</b> · 按走键自动锁定鼠标 · Space 跳跃/上下车（骑 AGV 时鼠标可左右看） · <b>长按 K 蓄力踢球（R 召回球）</b> · P 自动巡视 · V 切换鸟瞰 · C 一/三人称 · N 昼夜 · M 声音静音 · <b>L 诗屏开/关</b> &nbsp;|&nbsp; 鸟瞰：左键旋转 · 滚轮缩放 · 右键平移</div>
 <div id="kick-hud">
   <div class="kh-t"><span>踢球力度</span><span id="kick-pct">0%</span></div>
   <div class="kh-bar"><div class="kh-fill" id="kick-fill"></div></div>
 </div>
 <div id="kick-tip"></div>
+<div id="poem-modal">
+  <div id="poem-card">
+    <div class="pc-head"><span id="pm-title"></span><span id="pm-poet"></span></div>
+    <div class="pc-body">
+      <div id="pm-lines"></div>
+      <div class="pc-right">
+        <img id="pm-img" alt="">
+        <div id="pm-apprec"></div>
+      </div>
+    </div>
+    <div class="pc-foot"> L键 诗屏开/关</div>
+  </div>
+</div>
 <canvas id="minimap" width="76" height="380"></canvas>
 
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
 <script src="poems.js"></script>
+<script src="poems-extra.js"></script>
 <script>
 // ===================== 布局参数（后续替换为数据库读取） =====================
 const CONFIG = {
@@ -1080,6 +1115,85 @@ function updatePoemPanels() {
 }
 updatePoemPanels();                                               // 初始先建出生点附近
 let poemTimer = 0;
+
+// ===================== 诗赏析弹屏（数据在 poems-extra.js → POEM_EXTRA） =====================
+// 走近有赏析的诗柱且面朝它 → 中央弹出大屏（诗原文 + 赏析 + 配图）；
+// 走远自动收起；L 键全局开关；Esc / ✕ 手动关闭。图片弹出时才懒加载。
+const poemModal  = document.getElementById("poem-modal");
+const pmTitle = document.getElementById("pm-title");
+const pmPoet  = document.getElementById("pm-poet");
+const pmLines = document.getElementById("pm-lines");
+const pmImg   = document.getElementById("pm-img");
+const pmApprec = document.getElementById("pm-apprec");
+let poemPopupOn = true;                                           // L 键开关（默认开）
+let poemShownKey = null;                                          // 当前弹屏柱号
+const POEM_POPUP_DIST = 8;                                        // 弹出距离
+const POEM_CLOSE_DIST = 10;                                       // 走远收起距离（滞回防抖）
+const POEM_FACE_COS  = 0.25;                                      // 面朝判定：与柱方向夹角 ≤ 约75.5°
+const poemExtraOf = poem => {
+  if (typeof POEM_EXTRA === "undefined") return null;
+  const base = poem.title.replace(/（.*$/, "");
+  return POEM_EXTRA[base] || POEM_EXTRA[base + "|" + poem.poet] || null;   // 同名诗用 "诗名|作者" 精确区分
+};
+
+function showPoemModal(key, poem) {
+  const ex = poemExtraOf(poem);
+  if (!ex) return false;
+  pmTitle.textContent = poem.title;
+  pmPoet.textContent = poem.poet;
+  pmLines.innerHTML = "";
+  for (const f of ["east", "south", "west", "north"]) {           // 诗面四句按东/南/西/北序竖排（从右往左读）
+    const t = poem.faces[f];
+    if (t) { const d = document.createElement("div"); d.textContent = t; pmLines.appendChild(d); }
+  }
+  pmApprec.textContent = ex.appreciation;
+  if (ex.image) {
+    pmImg.style.display = "block";
+    if (!pmImg.getAttribute("src") || !pmImg.src.endsWith(ex.image)) pmImg.src = ex.image;  // 懒加载
+  } else pmImg.style.display = "none";
+  poemModal.style.display = "flex";
+  poemShownKey = key;
+  return true;
+}
+function hidePoemModal() { poemModal.style.display = "none"; poemShownKey = null; }
+function suppressPoemPopup() {                                    // 手动关闭：记住该柱，走远前不再自动弹出
+  if (poemShownKey) poemClosedKeys.add(poemShownKey);
+  hidePoemModal();
+}
+
+
+let poemPopupTimer = 0;
+const poemClosedKeys = new Set();                                 // 手动关闭过的柱（走远后自动解除）
+function updatePoemPopup(dt) {
+  if (!poemPopupOn || patrolMode) { if (poemShownKey) hidePoemModal(); return; }   // 巡视/关闭时不弹
+  poemPopupTimer += dt;
+  if (poemPopupTimer < 0.2) return;                               // 节流
+  poemPopupTimer = 0;
+  const rx = person.position.x, rz = person.position.z;
+  const fx = Math.sin(personState.yaw), fz = Math.cos(personState.yaw);            // 机器人朝向
+  let shownD = Infinity;                                          // 当前弹屏柱的距离
+  if (poemShownKey) {
+    const c = POEM_COORDS.get(poemShownKey);
+    shownD = Math.hypot(c.x - rx, c.z - rz);
+    if (shownD > POEM_CLOSE_DIST) { hidePoemModal(); shownD = Infinity; }          // 走远自动收起
+  }
+  let best = null, bestD = Infinity;
+  for (const [key, info] of POEM_COORDS) {                        // 找面朝的最近赏析柱
+    if (key === poemShownKey) continue;
+    if (!poemExtraOf(info.poem)) continue;
+    const dx = info.x - rx, dz = info.z - rz;
+    const d = Math.hypot(dx, dz);
+    if (d > POEM_POPUP_DIST || d >= bestD) continue;
+    if (poemClosedKeys.has(key)) {                                // 手动关过的：走远后解除记忆
+      if (d > POEM_CLOSE_DIST) poemClosedKeys.delete(key);
+      continue;
+    }
+    if ((dx / d) * fx + (dz / d) * fz < POEM_FACE_COS) continue;  // 夹角太大不算面朝
+    if (poemShownKey && d > shownD - 1.5) continue;               // 已弹出：仅当新柱明显更近才切换（防抖）
+    best = key; bestD = d;
+  }
+  if (best) showPoemModal(best, POEM_COORDS.get(best).poem);      // 实时切换：走过一根就换下一根，不再隔柱弹
+}
 const DWELL_SECONDS = 2;        // 普通点位停留
 const PATROL_RADIUS = 4;        // 巡视点作用半径：进圈显示红圈 + 手动走到弹摄像头画面（同步）
 let patrolMode = false;
@@ -1340,6 +1454,13 @@ addEventListener("keydown", e => {
   if (k === "c") { personState.fp = !personState.fp; return; }   // C 一/三人称
   if (k === "k") { e.preventDefault(); beginKick(); return; }     // K 长按蓄力踢球（松开在 keyup）
   if (k === "r") { recallBall(); return; }                        // R 足球召回脚边
+  if (k === "l") {                                                // L 诗赏析弹屏开关
+    poemPopupOn = !poemPopupOn;
+    suppressPoemPopup();                                          // 关闭时记住当前柱，避免再开后原地秒弹
+    setKickTip(poemPopupOn ? "诗屏：开（靠近诗柱自动弹出）" : "诗屏：关", 1.6);
+    return;
+  }
+  if (k === "escape") { suppressPoemPopup(); return; }            // Esc 关闭弹屏（走远前不重弹）
   if (k === " ") {                                               // Space 跳跃 / 上下车
     e.preventDefault();
     if (jumpState.riding) {                                      // 骑乘中 → 跳下车
@@ -1889,6 +2010,7 @@ window.addEventListener("resize", () => {
   renderer.setSize(innerWidth, innerHeight);
 });
 const clock = new THREE.Clock();
+setKickTip("诗屏已开启 · 走近刻诗的柱子自动弹出赏析（L 开/关）", 4);   // 开场提示，避免误以为弹屏没开
 (function animate() {
   requestAnimationFrame(animate);
   const dt = Math.min(clock.getDelta(), 0.05);
@@ -1906,6 +2028,7 @@ const clock = new THREE.Clock();
   updateJump(dt);                    // 跳跃物理 / 骑乘锁定（在 AGV 更新之后，位置零延迟）
   updateBall(dt);                    // 足球：飞行 / 弹跳 / 滚动 / 自转
   poemTimer += dt; if (poemTimer > 0.25) { poemTimer = 0; updatePoemPanels(); }   // 柱面诗：走近加载 / 走远卸载
+  updatePoemPopup(dt);              // 诗赏析弹屏：走近弹出 / 走远收起
   // 踢球：蓄力推进 + 力度条 + 靠近提示
   if (kickState.charging) {
     kickState.power = Math.min(1, kickState.power + dt / KICK_CHARGE);
