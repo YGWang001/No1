@@ -100,9 +100,9 @@ CONFIG.PLANT_WIDTH = CONFIG.SPAN_COUNT * CONFIG.SPAN_WIDTH;
 const ZONES = [
   { name: "跨1 · 原料区", color: 0x4a90d9 },
   { name: "跨2 · 轧制区", color: 0x18a999 },
-  { name: "跨3 · 成品区", color: 0xef9f27 },
-  { name: "跨4 · 发运区", color: 0x639922 },
-  { name: "跨5 · 备用区", color: 0x8f7bd7 },
+  { name: "跨3 · 脱脂区", color: 0xef9f27 },
+  { name: "跨4 · 退火区", color: 0x639922 },
+  { name: "跨5 · 成品区", color: 0x8f7bd7 },
 ];
 
 // ===================== 场景基础 =====================
@@ -111,7 +111,7 @@ scene.background = new THREE.Color(0xeef1f4);
 scene.fog = new THREE.Fog(0xeef1f4, 800, 2200);
 
 const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 1, 4000);
-camera.position.set(-180, 220, 760);
+camera.position.set(CONFIG.PLANT_WIDTH + 560, 175, CONFIG.PLANT_LENGTH / 2);   // 正南正面视角：垂直看向 600m 东西长立面（左西右东）
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setSize(innerWidth, innerHeight);
@@ -119,7 +119,7 @@ renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 document.getElementById("view").appendChild(renderer.domElement);
 
 const controls = new THREE.OrbitControls(camera, renderer.domElement);
-controls.target.set(CONFIG.PLANT_WIDTH / 2, 0, CONFIG.PLANT_LENGTH / 2);
+controls.target.set(CONFIG.PLANT_WIDTH / 2, 22, CONFIG.PLANT_LENGTH / 2);   // 略微俯视厂房中心
 controls.maxPolarAngle = Math.PI / 2 - 0.04;
 controls.update();
 
@@ -536,6 +536,31 @@ for (let i = 0; i < CONFIG.SPAN_COUNT; i++) {
     p.renderOrder = 2;
     scene.add(p);
   }
+}
+
+// ===================== 方位标记：东南西北地面大字（约定：z=0 为东端、x=0 为北侧） =====================
+const DIR_MARKS = [
+  { text: "东 E", x: W / 2,     z: -30 },
+  { text: "西 W", x: W / 2,     z: L + 30 },
+  { text: "北 N", x: -26,       z: L / 2 },
+  { text: "南 S", x: W + 26,    z: L / 2 },
+];
+for (const d of DIR_MARKS) {
+  const cv = document.createElement("canvas");
+  cv.width = 1024; cv.height = 256;
+  const g = cv.getContext("2d");
+  g.fillStyle = "#c62828";
+  g.font = "700 150px Microsoft YaHei, sans-serif";
+  g.textAlign = "center"; g.textBaseline = "middle";
+  g.fillText(d.text, 512, 134);
+  const mat = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(cv), transparent: true, depthWrite: false });
+  const geo = new THREE.PlaneGeometry(18, 4.5);
+  geo.rotateX(-Math.PI / 2);       // 平铺地面
+  geo.rotateY(Math.PI / 2);        // 文字顶部朝北：从南侧正面视角为正读方向
+  const p = new THREE.Mesh(geo, mat);
+  p.position.set(d.x, 0.135, d.z);
+  p.renderOrder = 2;
+  scene.add(p);
 }
 
 // ===================== 行车（桥式起重机）：轨道铺在加宽纵向主梁顶面，行车骑梁运行 =====================
@@ -955,12 +980,12 @@ const personState = { yaw: Math.PI, pitch: 0, viewYaw: 0, speed: 8, runSpeed: 15
 // col/num = 摄像头所在柱号（如 C-12），巡视点自动取柱子旁边；非摄像头点位仍用 x/z
 const COL_X = { A: 0, B: 20, C: 40, D: 60, E: 80, F: 100 };   // 柱列 → x 坐标
 const PATROL_POINTS = [
-  { name: "1# 加热炉",       col: "C", num: 12, status: "运行", color: 0x3b6d11, cam: true, camId: "01", stream: "mystream" },
-  { name: "轧机主电机",      x: 30, z: 200, status: "运行", color: 0x3b6d11 },
-  { name: "卷取机",          col: "D", num: 35, status: "停机", color: 0xa32d2d, cam: true, camId: "02", stream: "mystream" },
-  { name: "行车轨道检查点",  x: 10, z: 470, status: "运行", color: 0x3b6d11 },
-  { name: "成品库 2# 区",    x: 80, z: 520, status: "待机", color: 0x5f5e5a },
-  { name: "辅助间配电室",    x: 8,  z: 560, status: "运行", color: 0x3b6d11 },
+  { name: "1号点", col: "C", num: 12, status: "运行", color: 0x3b6d11, cam: true, camId: "01", stream: "mystream" },
+  { name: "2号点", x: 25, z: 200, status: "运行", color: 0x3b6d11 },
+  { name: "3号点", col: "D", num: 35, status: "停机", color: 0xa32d2d, cam: true, camId: "02", stream: "mystream" },
+  { name: "4号点", x: 45, z: 470, status: "运行", color: 0x3b6d11 },
+  { name: "5号点", x: 55, z: 520, status: "待机", color: 0x5f5e5a },
+  { name: "6号点", x: 58,  z: 560, status: "运行", color: 0x3b6d11 },
 ];
 // 柱号 → 巡视点坐标（柱旁 3m，朝厂区中心方向偏移）
 for (const pt of PATROL_POINTS) {
@@ -1281,7 +1306,7 @@ addEventListener("mousemove", e => {
     personState.yaw += -e.movementX * 0.0026;                 // 行走：直接转向
   }
   personState.pitch += -e.movementY * 0.0022;                 // 鼠标上移 = 抬头
-  personState.pitch = Math.max(-0.35, Math.min(1.0, personState.pitch));  // 俯仰限位
+  personState.pitch = Math.max(-0.45, Math.min(1.0, personState.pitch));  // 俯仰限位
 });
 
 let patrolPath = [];          // 直角路径（中间拐点 + 目标点），不走斜线
@@ -1722,6 +1747,12 @@ function drawMinimap() {
   const g = miniCv.getContext("2d");
   const sc = 0.6, ox = 8, oz = 10;    // 100m→60px、600m→360px，统一比例
   g.clearRect(0, 0, miniCv.width, miniCv.height);
+  g.fillStyle = "#9fb2c0"; g.font = "700 10px Microsoft YaHei";   // 小地图方位：上东 下西 左北 右南
+  g.textAlign = "center";
+  g.fillText("东", ox + W * sc / 2, 8);
+  g.fillText("西", ox + W * sc / 2, miniCv.height - 2);
+  g.fillText("北", 5, oz + L * sc / 2 + 4);
+  g.fillText("南", miniCv.width - 5, oz + L * sc / 2 + 4);
   for (let i = 0; i < CONFIG.SPAN_COUNT; i++) {          // 5 跨地坪色块
     g.globalAlpha = 0.35;
     g.fillStyle = "#" + ZONES[i].color.toString(16).padStart(6, "0");
