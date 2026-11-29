@@ -84,6 +84,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script src="poems.js"></script>
 <script>
 // ===================== 布局参数（后续替换为数据库读取） =====================
 const CONFIG = {
@@ -267,9 +268,9 @@ for (let i = 0; i + 1 < columnXs.length; i++) {
   scene.add(purlin);
 }
 
-// 屋面盖板（白灰色镀锌板风格，完全不透明）
+// 屋面盖板（浅蓝色压型板风格，完全不透明）
 const roofMat = new THREE.MeshLambertMaterial({
-  color: 0xdfe2e4, side: THREE.DoubleSide
+  color: 0xa3d1f0, side: THREE.DoubleSide
 });
 for (let i = 0; i + 1 < columnXs.length; i++) {
   const x1 = columnXs[i], x2 = columnXs[i + 1];
@@ -502,10 +503,14 @@ function makeColumnLabel(text, cw = 200) {
   sp.renderOrder = 999;
   return sp;
 }
+// 有四面诗牌的柱（B-E 列 2-60，见 poems.js）不再挂白色柱号标签；A/F 列与东西两端柱保留
+const POEM_COL_SET = new Set(Object.keys(POEM_DATA || {}));
 for (let z = 0; z <= L; z += CONFIG.FRAME_STEP) {
   const num = EAST_AT_Z0 ? z / CONFIG.FRAME_STEP + 1 : (L - z) / CONFIG.FRAME_STEP + 1;
   for (let i = 0; i < columnXs.length; i++) {
-    const sp = makeColumnLabel(String.fromCharCode(65 + i) + "-" + num);
+    const colLetter = String.fromCharCode(65 + CONFIG.SPAN_COUNT - i);   // A 列在南（x=W），向北递增到 F
+    if (POEM_COL_SET.has(colLetter + num)) continue;
+    const sp = makeColumnLabel(colLetter + "-" + num);
     sp.position.set(columnXs[i], 1.8, z);   // 1.8m ≈ 人视线高度
     scene.add(sp);
   }
@@ -740,7 +745,7 @@ function addRail(ax, az, bx, bz, yA, yB, h = 1.1) {
   scene.add(grp);
 }
 {
-  const xA = 22.0, xB = 24.2, W_STEP = 1.7;        // 两跑中心（x）与跑宽
+  const xA = 82.0, xB = 84.2, W_STEP = 1.7;        // 两跑中心（x）与跑宽（B 列在南数第二列 x=80，随柱列方位翻转平移 +60）
   const zA = 430.4, zB = 439.6;                    // 两跑端点（B44–B45 之间）
   const FLIGHTS = 4, STEPS = 14, RISE_PER = 3.2;   // 4 跑 × 14 级，每跑升高 3.2m
   const stepRise = RISE_PER / STEPS, stepRun = (zB - zA) / STEPS;
@@ -769,7 +774,7 @@ function addRail(ax, az, bx, bz, yA, yB, h = 1.1) {
     scene.add(land);
     addWalkBox((xA + xB) / 2, landZ, 4.0, 1.4, landY);
     // 平台支撑立柱
-    for (const px of [21.1, 25.1]) {
+    for (const px of [81.1, 85.1]) {
       const post = new THREE.Mesh(new THREE.BoxGeometry(0.15, landY, 0.15), stairPlatMat);
       post.position.set(px, landY / 2, landZ);
       scene.add(post);
@@ -777,11 +782,11 @@ function addRail(ax, az, bx, bz, yA, yB, h = 1.1) {
     // 平台护栏：外沿 + 东西两端头 + 两跑之间的缺口（上下梯段的通行口保持敞开）
     const zOuter = landZ + (dir === -1 ? -0.7 : 0.7);
     const zInner = landZ + (dir === -1 ? 0.7 : -0.7);
-    addRail(21.1, zOuter, 25.1, zOuter, landY, landY);        // 外沿
-    addRail(21.1, zOuter, 21.1, zInner, landY, landY);        // 西端头
-    addRail(25.1, zOuter, 25.1, zInner, landY, landY);        // 东端头
-    if (k === FLIGHTS - 1) addRail(21.1, zInner, 22.88, zInner, landY, landY);   // 顶层左半侧无梯段，封住
-    else addRail(22.88, zInner, 23.32, zInner, landY, landY);                    // 两跑之间的空档
+    addRail(81.1, zOuter, 85.1, zOuter, landY, landY);        // 外沿
+    addRail(81.1, zOuter, 81.1, zInner, landY, landY);        // 西端头
+    addRail(85.1, zOuter, 85.1, zInner, landY, landY);        // 东端头
+    if (k === FLIGHTS - 1) addRail(81.1, zInner, 82.88, zInner, landY, landY);   // 顶层左半侧无梯段，封住
+    else addRail(82.88, zInner, 83.32, zInner, landY, landY);                    // 两跑之间的空档
   }
 }
 
@@ -970,15 +975,15 @@ for (const sx of [-0.13, 0.13]) {
 let walkPhase = 0, walkAmp = 0, runBlend = 0;
 person.rotation.order = "YXZ";   // 先俯仰（跑步前倾）再转向，前倾只绕自身横轴
 
-person.position.set(CONFIG.SPAN_WIDTH / 2, 0, L - 8);  // 出生点：跨1 · 原料区（右下角附近）
+person.position.set(88, 0, 30);   // 出生点：东南角（跨5 · 成品区东端，距东墙 30m、南墙 12m）
 scene.add(person);
 
-const personState = { yaw: Math.PI, pitch: 0, viewYaw: 0, speed: 8, runSpeed: 15, turn: 1.8, fp: false, running: false };
+const personState = { yaw: 0, pitch: 0, viewYaw: 0, speed: 8, runSpeed: 15, turn: 1.8, fp: false, running: false };
 // viewYaw：骑乘 AGV 时的视线偏航偏移（身体跟车头走，视线可左右自由看）
 
 // ===================== 自动巡视（P 键启停；点位/状态后续换接口数据） =====================
 // col/num = 摄像头所在柱号（如 C-12），巡视点自动取柱子旁边；非摄像头点位仍用 x/z
-const COL_X = { A: 0, B: 20, C: 40, D: 60, E: 80, F: 100 };   // 柱列 → x 坐标
+const COL_X = { A: 100, B: 80, C: 60, D: 40, E: 20, F: 0 };   // 柱列 → x 坐标（A 列在南侧 x=W，向北递减到 F）
 const PATROL_POINTS = [
   { name: "1号点", col: "C", num: 12, status: "运行", color: 0x3b6d11, cam: true, camId: "01", stream: "mystream" },
   { name: "2号点", x: 25, z: 200, status: "运行", color: 0x3b6d11 },
@@ -997,6 +1002,83 @@ for (const pt of PATROL_POINTS) {
     pt.z = colZ + 2.5;
   }
 }
+
+// ===================== 柱面诗（数据在独立文件 poems.js → POEM_DATA） =====================
+// 走近按需渲染：距机器人 ≤42m 生成四面诗牌，>58m 卸载释放纹理，避免一次建 900+ 张纹理
+const POEM_FACE_NAME = { east: "东", south: "南", west: "西", north: "北" };
+function makePoemFaceMesh(text, faceName, colId, poem) {
+  const cv = document.createElement("canvas");
+  cv.width = 128; cv.height = 640;
+  const g = cv.getContext("2d");
+  g.textAlign = "center"; g.textBaseline = "middle";
+  g.fillStyle = "rgba(255,255,255,0.95)";                         // 顶部：诗名标题（贴顶更高）
+  g.font = "600 24px Microsoft YaHei";
+  g.fillText(poem.title, 64, 14);
+  g.fillStyle = "rgba(255,255,255,0.96)";                        // 标题正下方：作者落款（与诗句同色，更清晰）
+  g.font = "400 18px Microsoft YaHei";
+  g.fillText(poem.poet, 64, 40);
+  g.fillStyle = "rgba(255,255,255,0.96)";                         // 中部：竖排大字诗句（60px，兼容七言）
+  g.font = "600 60px KaiTi, STKaiti, SimSun, Microsoft YaHei";
+  text.split("").forEach((ch, i) => g.fillText(ch, 64, 100 + i * 64));
+  g.fillStyle = "#ffd54f";                                        // 底部：方位名在柱号正上方一点
+  g.font = "700 30px Microsoft YaHei";
+  g.fillText(faceName, 64, 534);
+  g.font = "700 36px Consolas, Microsoft YaHei";
+  g.fillText(colId, 64, 580);
+  const mat = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(cv), transparent: true });
+  return new THREE.Mesh(new THREE.PlaneGeometry(0.52, 2.6), mat);
+}
+const POEM_COORDS = new Map();                                    // 柱号 → {x, z, poem}
+for (const [colId, poem] of Object.entries(POEM_DATA || {})) {
+  const m = colId.match(/^([A-F])(\d+)$/);
+  if (!m || !(m[1] in COL_X)) continue;
+  POEM_COORDS.set(colId, { x: COL_X[m[1]], z: (parseInt(m[2], 10) - 1) * CONFIG.FRAME_STEP, poem });
+}
+const poemBuilt = new Map();                                      // 柱号 → 已生成的 mesh 列表
+const POEM_LOAD = 42, POEM_UNLOAD = 58;                           // 加载/卸载距离（含滞回防抖）
+function buildPoemColumn(colId, info) {
+  const px = info.x, pz = info.z, poem = info.poem;
+  const py = 3.55;                                                // 面板中心高度（柱号标签 1.8m 上方）
+  const defs = [
+    { key: "south", pos: [px + 0.315, py, pz], ry:  Math.PI / 2 }, // 南面：法向 +x（A 列方向）
+    { key: "north", pos: [px - 0.315, py, pz], ry: -Math.PI / 2 }, // 北面：法向 -x（F 列方向）
+    { key: "east",  pos: [px, py, pz - 0.315], ry:  Math.PI     }, // 东面：法向 -z（1号柱方向）
+    { key: "west",  pos: [px, py, pz + 0.315], ry:  0           }  // 西面：法向 +z（61号柱方向）
+  ];
+  const meshes = [];
+  for (const f of defs) {
+    if (!poem.faces[f.key]) continue;
+    const mesh = makePoemFaceMesh(poem.faces[f.key], POEM_FACE_NAME[f.key], colId, poem);
+    mesh.position.set(f.pos[0], f.pos[1], f.pos[2]);
+    mesh.rotation.y = f.ry;
+    scene.add(mesh);
+    meshes.push(mesh);
+  }
+  return meshes;
+}
+function disposePoemColumn(meshes) {
+  for (const msh of meshes) {
+    scene.remove(msh);
+    msh.geometry.dispose();
+    if (msh.material.map) msh.material.map.dispose();
+    msh.material.dispose();
+  }
+}
+function updatePoemPanels() {
+  const rx = person.position.x, rz = person.position.z;
+  for (const [key, meshes] of poemBuilt) {                        // 远处卸载
+    const c = POEM_COORDS.get(key);
+    if (Math.hypot(c.x - rx, c.z - rz) > POEM_UNLOAD) { disposePoemColumn(meshes); poemBuilt.delete(key); }
+  }
+  let budget = 2;                                                 // 每次最多新建 2 根柱，避免帧卡顿
+  for (const [key, info] of POEM_COORDS) {
+    if (budget <= 0) break;
+    if (poemBuilt.has(key)) continue;
+    if (Math.hypot(info.x - rx, info.z - rz) <= POEM_LOAD) { poemBuilt.set(key, buildPoemColumn(key, info)); budget--; }
+  }
+}
+updatePoemPanels();                                               // 初始先建出生点附近
+let poemTimer = 0;
 const DWELL_SECONDS = 2;        // 普通点位停留
 const PATROL_RADIUS = 4;        // 巡视点作用半径：进圈显示红圈 + 手动走到弹摄像头画面（同步）
 let patrolMode = false;
@@ -1534,7 +1616,7 @@ let ballMesh;                                  // 球面网格（滚动自转只
   );
   ballGrp.add(ballMesh);
 }
-ballGrp.position.set(10, BALL_REST_Y, 585);   // 出生点：跨1 原料区，机器人前方约 7m
+ballGrp.position.set(88, BALL_REST_Y, 38);   // 出生点：机器人前方约 8m（偏西）
 scene.add(ballGrp);
 // 落地阴影：贴着地坪，球越高越大越淡
 const ballShadow = new THREE.Mesh(
@@ -1687,7 +1769,10 @@ function applyKick(power) {
   if (ballDistToPerson() > KICK_RANGE + 1.2) return;            // 已经跑过头，这脚踢空了
   const yaw = personState.yaw;
   const speed = 5 + power * 17 + runBlend * 5;                  // 跑动带速度踢，球飞得更远
-  ballState.v.set(Math.sin(yaw) * speed, 1.6 + power * 6.6, Math.cos(yaw) * speed);
+  // 出脚仰角跟随当前视角俯仰：抬头(+)挑高球，低头(-)贴地平射
+  const pitchLift = Math.sin(personState.pitch) * 9;
+  const vy = Math.max(0.4, 1.6 + power * 6.6 + pitchLift);
+  ballState.v.set(Math.sin(yaw) * speed, vy, Math.cos(yaw) * speed);
   ballGrp.position.y = Math.max(ballGrp.position.y, ballFloorAt(ballGrp.position.x, ballGrp.position.z, ballGrp.position.y - BALL_R) + BALL_R + 0.02);
   ballState.squash = 0.3;
   playBallKick(power);
@@ -1746,49 +1831,51 @@ const miniCv = document.getElementById("minimap");
 function drawMinimap() {
   const g = miniCv.getContext("2d");
   const sc = 0.6, ox = 8, oz = 10;    // 100m→60px、600m→360px，统一比例
+  const mz = z => oz + (L - z) * sc;  // z 轴翻转：西在上、东在下（与正面视角左右一致）
+  const mx = x => ox + (W - x) * sc;  // x 轴翻转：南在左、北在右
   g.clearRect(0, 0, miniCv.width, miniCv.height);
-  g.fillStyle = "#9fb2c0"; g.font = "700 10px Microsoft YaHei";   // 小地图方位：上东 下西 左北 右南
+  g.fillStyle = "#9fb2c0"; g.font = "700 10px Microsoft YaHei";   // 小地图方位：上西 下东 左南 右北
   g.textAlign = "center";
-  g.fillText("东", ox + W * sc / 2, 8);
-  g.fillText("西", ox + W * sc / 2, miniCv.height - 2);
-  g.fillText("北", 5, oz + L * sc / 2 + 4);
-  g.fillText("南", miniCv.width - 5, oz + L * sc / 2 + 4);
-  for (let i = 0; i < CONFIG.SPAN_COUNT; i++) {          // 5 跨地坪色块
+  g.fillText("西", ox + W * sc / 2, 8);
+  g.fillText("东", ox + W * sc / 2, miniCv.height - 2);
+  g.fillText("南", 5, oz + L * sc / 2 + 4);
+  g.fillText("北", miniCv.width - 5, oz + L * sc / 2 + 4);
+  for (let i = 0; i < CONFIG.SPAN_COUNT; i++) {          // 5 跨地坪色块（x 翻转后跨序从右往左：跨1·原料区在最右/北端）
     g.globalAlpha = 0.35;
     g.fillStyle = "#" + ZONES[i].color.toString(16).padStart(6, "0");
-    g.fillRect(ox + i * CONFIG.SPAN_WIDTH * sc, oz, CONFIG.SPAN_WIDTH * sc, L * sc);
+    g.fillRect(ox + (W - (i + 1) * CONFIG.SPAN_WIDTH) * sc, oz, CONFIG.SPAN_WIDTH * sc, L * sc);
   }
   g.globalAlpha = 1;
   g.strokeStyle = "#8fa0b0"; g.lineWidth = 1;
   g.strokeRect(ox, oz, W * sc, L * sc);
   g.strokeStyle = "#e8842a"; g.lineWidth = 1.5;          // 行车：橙色横线
   for (const c of cranes) {
-    const y = oz + c.g.position.z * sc;
+    const y = mz(c.g.position.z);
     g.beginPath();
-    g.moveTo(ox + (c.xC - 9.5) * sc, y); g.lineTo(ox + (c.xC + 9.5) * sc, y);
+    g.moveTo(mx(c.xC - 9.5), y); g.lineTo(mx(c.xC + 9.5), y);
     g.stroke();
   }
   g.fillStyle = "#e8791e";                               // AGV：橙点
   for (const a of agvs) {
     g.beginPath();
-    g.arc(ox + a.g.position.x * sc, oz + a.g.position.z * sc, 2.2, 0, 7);
+    g.arc(mx(a.g.position.x), mz(a.g.position.z), 2.2, 0, 7);
     g.fill();
   }
   for (const pt of PATROL_POINTS) {                      // 巡视点：摄像头红点 / 普通点空心圈
     g.beginPath();
-    g.arc(ox + pt.x * sc, oz + pt.z * sc, 2.4, 0, 7);
+    g.arc(mx(pt.x), mz(pt.z), 2.4, 0, 7);
     if (pt.cam) { g.fillStyle = "#e24b4a"; g.fill(); }
     else { g.strokeStyle = "#4a5a68"; g.lineWidth = 1.2; g.stroke(); }
   }
   g.fillStyle = "#ffffff"; g.strokeStyle = "#3a4550"; g.lineWidth = 1;   // 足球：白点黑边
   g.beginPath();
-  g.arc(ox + ballGrp.position.x * sc, oz + ballGrp.position.z * sc, 2.6, 0, 7);
+  g.arc(mx(ballGrp.position.x), mz(ballGrp.position.z), 2.6, 0, 7);
   g.fill(); g.stroke();
-  const rx = ox + person.position.x * sc, rz = oz + person.position.z * sc;
-  g.strokeStyle = "#0aa8c8"; g.lineWidth = 2;            // 机器人：青点 + 朝向线
+  const rx = mx(person.position.x), rz = mz(person.position.z);
+  g.strokeStyle = "#0aa8c8"; g.lineWidth = 2;            // 机器人：青点 + 朝向线（x/z 翻转后分量取反）
   g.beginPath();
   g.moveTo(rx, rz);
-  g.lineTo(rx + Math.sin(personState.yaw) * 9, rz + Math.cos(personState.yaw) * 9);
+  g.lineTo(rx - Math.sin(personState.yaw) * 9, rz - Math.cos(personState.yaw) * 9);
   g.stroke();
   g.fillStyle = "#0aa8c8";
   g.beginPath(); g.arc(rx, rz, 3.2, 0, 7); g.fill();
@@ -1817,6 +1904,7 @@ const clock = new THREE.Clock();
   updateAgvs(dt, clock.elapsedTime); // AGV：通道内往返运卷 + 顶灯闪烁
   updateJump(dt);                    // 跳跃物理 / 骑乘锁定（在 AGV 更新之后，位置零延迟）
   updateBall(dt);                    // 足球：飞行 / 弹跳 / 滚动 / 自转
+  poemTimer += dt; if (poemTimer > 0.25) { poemTimer = 0; updatePoemPanels(); }   // 柱面诗：走近加载 / 走远卸载
   // 踢球：蓄力推进 + 力度条 + 靠近提示
   if (kickState.charging) {
     kickState.power = Math.min(1, kickState.power + dt / KICK_CHARGE);
