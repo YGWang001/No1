@@ -17,9 +17,11 @@
   .panel h1:hover { color: #185FA5; }
   .panel b { color: #185FA5; }
   #info-panel.collapsed { padding: 8px 14px; }
-  .hint { position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%); z-index: 10;
-    background: rgba(255,255,255,0.85); border: 1px solid #d5d9de; border-radius: 8px;
-    padding: 6px 14px; font-size: 12px; color: #5f6b78; white-space: nowrap; }
+  .hint { position: fixed; left: 16px; bottom: 16px; z-index: 10;
+    background: rgba(255,255,255,0.55); border: 1px solid rgba(213,217,222,0.8); border-radius: 8px;
+    padding: 8px 12px; font-size: 12px; color: #4a5a68; line-height: 1.75; }
+  .hint div { white-space: nowrap; }
+  .hint b { color: #185FA5; }
   .cam-head { background:#1c2733; color:#e8edf2; font-size:12px; padding:6px 10px; display:flex; align-items:center; gap:8px; }
   .cam-head .cam-close { margin-left:auto; background:#3a4a58; color:#e8edf2; border:none; border-radius:4px;
     padding:3px 10px; font-size:12px; cursor:pointer; }
@@ -87,7 +89,9 @@
     <div>柱编号：宽度方向 <b>A–F 列</b>（20m 一列）· 长度方向 <b>1–61 号</b>（10m 一档，西侧起编）</div>
   </div>
 </div>
-<div class="panel" id="patrol-hud" style="left:auto; right:16px;">自动巡视：未启动（按 P 开启）</div>
+<div class="panel" id="patrol-hud" style="left:auto; right:16px; display:none;">自动巡视</div>
+<div class="panel" id="drone-hud" style="left:auto; right:16px; top:60px; display:none;"></div>
+<div class="panel" id="spider-hud" style="left:auto; right:16px; top:106px; display:none;">蜘蛛侠模式 · 点击画面发射蛛丝飞过去</div>
 <div class="panel" id="cam-panel" style="left:auto; right:16px; top:auto; bottom:56px; padding:0; width:560px; overflow:hidden; display:none;">
   <div class="cam-head"><span class="rec"></span><span id="cam-title">CAM · 现场</span><button class="cam-close" id="cam-close">✕ 关闭并继续</button></div>
   <div class="cam-view">
@@ -95,7 +99,29 @@
     <div id="cam-mock"><div class="scan"></div><div class="cam-note" id="cam-note">模拟画面 · 无信号时显示</div><div class="cam-ts" id="cam-ts"></div></div>
   </div>
 </div>
-<div class="hint">W/S 前进后退 · A/D 左右平移 · <b>Shift 跑步</b> · 按走键自动锁定鼠标 · Space 跳跃/上下车（骑 AGV 时鼠标可左右看） · <b>长按 K 蓄力踢球（R 召回球）</b> · P 自动巡视 · V 切换鸟瞰 · C 一/三人称 · N 昼夜 · M 声音静音 · <b>L 诗屏开/关</b> &nbsp;|&nbsp; 鸟瞰：左键旋转 · 滚轮缩放 · 右键平移</div>
+<div class="hint">
+  <div>W/S 前进后退</div>
+  <div>A/D 左右平移</div>
+  <div>Shift 跑步</div>
+  <div>Space 跳跃</div>
+  <div>K 蓄力踢球</div>
+  <div>R 召回球</div>
+  <div>P 自动巡视</div>
+  <div>V 切换鸟瞰</div>
+  <div>C 一/三人称</div>
+  <div>G 无人机视角</div>
+  <div> · Q/E 或 Space 升降</div>
+  <div> · Shift 加速</div>
+  <div>F 蜘蛛侠模式</div>
+  <div> · 点击画面射蛛丝飞过去</div>
+  <div>N 昼夜 </div>
+  <div>M 声音静音</div>
+  <div>L 诗屏开/关</div>
+  <div>鸟瞰：</div>
+  <div> · 左键旋转</div>
+  <div> · 滚轮缩放</div>
+  <div> · 右键平移</div>
+</div>
 <div id="kick-hud">
   <div class="kh-t"><span>踢球力度</span><span id="kick-pct">0%</span></div>
   <div class="kh-bar"><div class="kh-fill" id="kick-fill"></div></div>
@@ -408,6 +434,7 @@ renderer.domElement.addEventListener("pointerup", e => {
     pointerNDC.y = -(e.clientY / innerHeight) * 2 + 1;
   }
   raycaster.setFromCamera(pointerNDC, camera);
+  if (spiderMode) { shootWeb(); return; }                 // 蜘蛛侠模式：点击射蛛丝（优先于灯开关）
   const hits = raycaster.intersectObjects(switchMeshes);
   if (hits.length) toggleSpanLamp(hits[0].object.userData.span);
 });
@@ -706,7 +733,7 @@ function makeHookAssembly(type) {
   hook.userData.cargo = cargo;
   return hook;
 }
-for (let s = 0; s < CONFIG.SPAN_COUNT; s++) {
+for (const s of [4]) {   // 只保留 AB 跨（s=4，x 80~100）这一台行车
   const xL = s * CONFIG.SPAN_WIDTH + 0.45, xR = (s + 1) * CONFIG.SPAN_WIDTH - 0.45;   // 两端正好压在轨道上
   const g = new THREE.Group();
   const girder = new THREE.Mesh(new THREE.BoxGeometry(xR - xL, 0.6, 0.55), craneMat);  // 黄色主梁直接架在轨道上
@@ -715,10 +742,10 @@ for (let s = 0; s < CONFIG.SPAN_COUNT; s++) {
   trolley.position.y = RAIL_TOP + 1.1; g.add(trolley);
   const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1, 6), craneDark);
   g.add(cable);
-  const hook = makeHookAssembly(s % 3);  // 跨1 钢卷 / 跨2 辊子 / 跨3 纸筒（循环）
+  const hook = makeHookAssembly(s % 3);  // 吊装货物类型（钢卷/辊子/纸筒循环取一）
   hook.userData.cargo.visible = false;
   g.add(hook);
-  g.position.set((xL + xR) / 2, 0, 120 + s * 110);   // 初始 z 位置错开
+  g.position.set((xL + xR) / 2, 0, 320);   // 初始 z 位置（跨段中部）
   scene.add(g);
   cranes.push({ g, trolley, cable, hook, phase: s * 1.7, speed: 0.055 + s * 0.005 });
 }
@@ -827,12 +854,12 @@ function addRail(ax, az, bx, bz, yA, yB, h = 1.1) {
 }
 
 
-// ===================== AGV 搬运车：跨 1/3/5 通道内沿 z 往返运钢卷 =====================
+// ===================== AGV 搬运车：只保留 CD 跨（s=2，x 40~60）通道内沿 z 往返运钢卷 =====================
 const agvBodyMat = new THREE.MeshLambertMaterial({ color: 0xe8791e });
 const agvDarkMat = new THREE.MeshLambertMaterial({ color: 0x37424e });
 const agvCoilMat = new THREE.MeshLambertMaterial({ color: 0xb9c2cb });
 const agvs = [];
-for (const [s, z0, sp] of [[0, 120, 5], [2, 320, 4], [4, 480, 6]]) {
+for (const [s, z0, sp] of [[2, 320, 4]]) {
   const g = new THREE.Group();
   const body = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.5, 3.0), agvBodyMat);
   body.position.y = 0.45; g.add(body);
@@ -1165,7 +1192,7 @@ function suppressPoemPopup() {                                    // 手动关�
 let poemPopupTimer = 0;
 const poemClosedKeys = new Set();                                 // 手动关闭过的柱（走远后自动解除）
 function updatePoemPopup(dt) {
-  if (!poemPopupOn || patrolMode) { if (poemShownKey) hidePoemModal(); return; }   // 巡视/关闭时不弹
+  if (!poemPopupOn || patrolMode || droneMode || spider.flying || spider.hovering) { if (poemShownKey) hidePoemModal(); return; }   // 巡视/飞行/悬停/关闭时不弹
   poemPopupTimer += dt;
   if (poemPopupTimer < 0.2) return;                               // 节流
   poemPopupTimer = 0;
@@ -1204,7 +1231,8 @@ let patrolDist = 0;
 
 const patrolHud = document.getElementById("patrol-hud");
 function refreshPatrolHud() {
-  if (!patrolMode) { patrolHud.textContent = "自动巡视：未启动（按 P 开启）"; return; }
+  if (!patrolMode) { patrolHud.style.display = "none"; return; }   // 未启动巡视时不显示
+  patrolHud.style.display = "block";
   const pt = PATROL_POINTS[patrolIdx];
   const phase = patrolPhase === "walk"
     ? `前往中（剩余 ${Math.max(0, Math.round(patrolDist))}m）`
@@ -1379,6 +1407,54 @@ for (const pt of PATROL_POINTS) {
 const keys = {};
 let followMode = false;
 
+// ===================== 无人机视角（G 键开关，FPV 自由飞行） =====================
+let droneMode = false;
+const drone = { pos: new THREE.Vector3(), yaw: 0, pitch: -0.28, speed: 22 };
+let dronePrev = { follow: false, fp: false };          // 退出后恢复进入前的视角
+const droneHud = document.getElementById("drone-hud");
+function toggleDrone() {
+  if (!droneMode) {
+    if (patrolMode) { patrolMode = false; hideCamPanel(); refreshPatrolHud(); }   // 巡视让位给无人机
+    if (spiderMode) toggleSpider();                             // 蜘蛛侠让位给无人机
+    dronePrev = { follow: followMode, fp: personState.fp };
+    drone.pos.set(person.position.x, 18, person.position.z - 6);   // 从机器人头顶附近起飞
+    drone.yaw = personState.yaw; drone.pitch = -0.28;              // 略微俯视厂房
+    droneMode = true; followMode = true; controls.enabled = false;
+    suppressPoemPopup();                                           // 飞行中不弹柱面赏析
+    if (document.pointerLockElement !== canvasEl) canvasEl.requestPointerLock();
+    setKickTip("无人机起飞 · WASD 飞行 / Q E 或 Space 升降 / G 降落", 2.4);
+  } else {
+    droneMode = false;
+    followMode = dronePrev.follow; personState.fp = dronePrev.fp;  // 回到进入前的视角
+    droneHud.style.display = "none";
+    setKickTip("无人机已降落 · 回到地面视角", 1.6);
+  }
+}
+function updateDrone(dt) {
+  if (!droneMode) return;
+  const spd = drone.speed * (keys.shift ? 2.2 : 1);
+  let fwd = 0, strafe = 0, lift = 0;
+  if (keys.w) fwd += 1;
+  if (keys.s) fwd -= 1;
+  if (keys.a) strafe += 1;
+  if (keys.d) strafe -= 1;
+  if (keys.e || keys[" "]) lift += 1;                             // E / Space 上升
+  if (keys.q) lift -= 1;                                          // Q 下降
+  const sinY = Math.sin(drone.yaw), cosY = Math.cos(drone.yaw);
+  if (fwd || strafe) {
+    const n = Math.hypot(fwd, strafe);
+    drone.pos.x += (sinY * fwd + cosY * strafe) / n * spd * dt;    // W/S 沿视线水平前进后退
+    drone.pos.z += (cosY * fwd - sinY * strafe) / n * spd * dt;    // A/D 左右平移
+  }
+  drone.pos.y += lift * spd * dt;
+  drone.pos.x = Math.max(-20, Math.min(W + 20, drone.pos.x));     // 允许飞出厂房一点看全景
+  drone.pos.z = Math.max(-20, Math.min(L + 20, drone.pos.z));
+  drone.pos.y = Math.max(2, Math.min(95, drone.pos.y));
+  //droneHud.innerHTML = `无人机 · 高度 <b>${drone.pos.y.toFixed(0)}m</b> · 速度 ${spd.toFixed(0)}m/s · G 退出`;
+  droneHud.innerHTML = "无人机 · 高度 <b>" + drone.pos.y.toFixed(0) + "m</b> · 速度 " + spd.toFixed(0) + "m/s · G 退出";
+  droneHud.style.display = "block";
+}
+
 function normKey(e) {
   const k = e.key.toLowerCase();
   if (k === "arrowup") return "w";
@@ -1438,7 +1514,11 @@ addEventListener("keydown", e => {
   const k = normKey(e);
   keys[k] = true;
   if (k === "m") { robotMuted = !robotMuted; return; }   // M 静音切换
+  if (k === "g") { toggleDrone(); return; }             // G 无人机视角开关
+  if (k === "f") { toggleSpider(); return; }            // F 蜘蛛侠模式开关
   if (k === "p") {
+    if (droneMode) toggleDrone();                       // 先退出无人机再进入巡视
+    if (spiderMode) toggleSpider();                     // 先退出蜘蛛侠再进入巡视
     patrolMode = !patrolMode;
     if (patrolMode) { followMode = true; patrolPhase = "walk"; releasePointerLock(); }   // 巡视朝向由导航接管，解锁鼠标
     else hideCamPanel();
@@ -1448,10 +1528,10 @@ addEventListener("keydown", e => {
   if ("wasd".includes(k) && k.length === 1) {
     followMode = true;
     if (patrolMode) { patrolMode = false; hideCamPanel(); refreshPatrolHud(); }  // 手动操作接管
-    if (document.pointerLockElement !== canvasEl) canvasEl.requestPointerLock(); // 按走键自动锁定鼠标
+    if (!spiderMode && document.pointerLockElement !== canvasEl) canvasEl.requestPointerLock(); // 按走键自动锁定鼠标（蜘蛛侠模式除外）
   }
   if (k === "n") { toggleNight(); return; }              // N 昼夜切换
-  if (k === "c") { personState.fp = !personState.fp; return; }   // C 一/三人称
+  if (k === "c") { if (!droneMode) personState.fp = !personState.fp; return; }   // C 一/三人称（无人机时忽略）
   if (k === "k") { e.preventDefault(); beginKick(); return; }     // K 长按蓄力踢球（松开在 keyup）
   if (k === "r") { recallBall(); return; }                        // R 足球召回脚边
   if (k === "l") {                                                // L 诗赏析弹屏开关
@@ -1461,8 +1541,9 @@ addEventListener("keydown", e => {
     return;
   }
   if (k === "escape") { suppressPoemPopup(); return; }            // Esc 关闭弹屏（走远前不重弹）
-  if (k === " ") {                                               // Space 跳跃 / 上下车
+  if (k === " ") {                                               // Space 跳跃 / 上下车（无人机时用于上升）
     e.preventDefault();
+    if (droneMode) return;
     if (jumpState.riding) {                                      // 骑乘中 → 跳下车
       jumpState.riding = null;
       jumpState.onGround = false;
@@ -1477,7 +1558,7 @@ addEventListener("keydown", e => {
     }
     return;
   }
-  if (k === "v") { followMode = false; releasePointerLock(); controls.target.set(cx, 0, cz); }
+  if (k === "v") { if (droneMode) toggleDrone(); followMode = false; releasePointerLock(); controls.target.set(cx, 0, cz); }
 });
 addEventListener("keyup", e => {
   const k = normKey(e);
@@ -1488,6 +1569,7 @@ addEventListener("keyup", e => {
 // ===================== 鼠标锁定（Pointer Lock）：点击画面把鼠标锁在屏幕中心，FPS 式转向 =====================
 const canvasEl = renderer.domElement;
 canvasEl.addEventListener("click", () => {
+  if (spiderMode) return;                              // 蜘蛛侠模式：保持鼠标自由，不锁定
   if (followMode && !patrolMode && document.pointerLockElement !== canvasEl) {
     canvasEl.requestPointerLock();
   }
@@ -1504,6 +1586,11 @@ function releasePointerLock() {
 // 鼠标移动 → 左右看（转向）+ 抬头 / 低头（锁定后光标居中，转多快都不会"跑出屏幕"）
 addEventListener("mousemove", e => {
   if (!followMode || patrolMode) return;
+  if (droneMode) {                                                // 无人机：鼠标控制航向与俯仰
+    drone.yaw += -e.movementX * 0.0026;
+    drone.pitch = Math.max(-1.45, Math.min(1.25, drone.pitch - e.movementY * 0.0022));
+    return;
+  }
   if (jumpState.riding) {
     personState.viewYaw += -e.movementX * 0.0026;             // 骑乘：只转视线，身体跟车头
   } else {
@@ -1584,7 +1671,7 @@ function updatePatrol(dt) {
 }
 
 function updatePerson(dt) {
-  if (!followMode || patrolMode || jumpState.riding) { personState.running = false; return; }
+  if (!followMode || patrolMode || jumpState.riding || droneMode || spider.flying || spider.hovering) { personState.running = false; return; }
   let mv = 0, strafe = 0;                       // mv: 前后 · strafe: 左右平移
   if (keys.w) mv += 1;
   if (keys.s) mv -= 1;
@@ -1628,12 +1715,133 @@ function updatePerson(dt) {
   }
 }
 
+// ===================== 蜘蛛侠模式（F 开关；点击画面射蛛丝，角色沿弧线飞到落点） =====================
+let spiderMode = false;
+const spider = {
+  flying: false, hovering: false, t: 0, dur: 1,
+  from: new THREE.Vector3(), to: new THREE.Vector3(), arc: 3,
+  anchor: new THREE.Vector3()
+};
+// 蛛丝：从手部到锚点的三根细线（略散开，像一束丝）
+const webMat = new THREE.LineBasicMaterial({ color: 0xdfeaf5, transparent: true, opacity: 0.9, depthTest: false });
+const webLines = [];
+for (let i = 0; i < 3; i++) {
+  const geo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
+  const line = new THREE.Line(geo, webMat);
+  line.visible = false; line.frustumCulled = false; line.renderOrder = 999;
+  scene.add(line); webLines.push(line);
+}
+// 蛛丝音效（短促"咻"）
+function playWebShoot() {
+  if (!audioCtx || robotMuted) return;
+  const t = audioCtx.currentTime;
+  const osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
+  osc.type = "sawtooth";
+  osc.frequency.setValueAtTime(1600, t);
+  osc.frequency.exponentialRampToValueAtTime(320, t + 0.22);
+  gain.gain.setValueAtTime(0.09, t);
+  gain.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
+  osc.connect(gain).connect(audioCtx.destination);
+  osc.start(t); osc.stop(t + 0.25);
+}
+function isDescendantOf(o, root) { let p = o; while (p) { if (p === root) return true; p = p.parent; } return false; }
+function toggleSpider() {
+  spiderMode = !spiderMode;
+  const hud = document.getElementById("spider-hud");
+  hud.style.display = spiderMode ? "block" : "none";
+  if (spiderMode && droneMode) toggleDrone();             // 与无人机互斥：按 J 自动退出无人机
+  if (spiderMode) releasePointerLock();                   // 蜘蛛侠模式：释放鼠标，方便点击任意落点
+  if (!spiderMode) {                                      // 关闭：终止飞行 / 结束悬停，交回重力
+    spider.flying = false; spider.hovering = false;
+    for (const l of webLines) l.visible = false;
+    jumpState.vy = 0; jumpState.onGround = false;
+  }
+  setKickTip(spiderMode ? "蜘蛛侠模式：开 · 点击画面发射蛛丝，飞到高处会悬停" : "蜘蛛侠模式：关", 2);
+}
+function shootWeb() {
+  if (!spiderMode || spider.flying || droneMode || patrolMode) return;
+  raycaster.setFromCamera(pointerNDC, camera);
+  const targets = [];
+  scene.traverse(o => {
+    if (!o.isMesh || !o.visible || o.userData.noWeb) return;
+    if (isDescendantOf(o, person) || isDescendantOf(o, ballGrp)) return;
+    if (o === ringMesh || webLines.includes(o)) return;
+    targets.push(o);
+  });
+  const hits = raycaster.intersectObjects(targets, false);
+  const fx = person.position.x, fz = person.position.z, fy = jumpState.y;
+  let aim;
+  if (hits.length) {
+    aim = hits[0].point;                                        // 命中物体：飞向命中点
+  } else {
+    const dir = new THREE.Vector3(); camera.getWorldDirection(dir);
+    aim = camera.position.clone().addScaledVector(dir, 60);     // 点到天空：飞向视线前方 60m
+  }
+  const tx = Math.max(2, Math.min(W - 2, aim.x));
+  const tz = Math.max(2, Math.min(L - 2, aim.z));
+  const ty = Math.max(0.12, aim.y);                             // 停在命中点的高度（点到屋顶/柱子高处就悬停在那儿）
+  const dist = Math.hypot(tx - fx, tz - fz);
+  if (dist < 4) { setKickTip("太近了，点远一点的地方", 1.4); return; }
+  spider.from.set(fx, fy, fz);
+  spider.to.set(tx, ty, tz);
+  spider.anchor.copy(aim);
+  // 弧顶 = 起终高度中点 + arc：限制不超过两端最高点 +1.5m，且封顶 16m（檐口 17m 以下），避免飞出厂房
+  const peakCap = Math.min(16, Math.max(fy, ty) + 1.5);
+  spider.arc = Math.max(0, Math.min(3 + dist * 0.055, peakCap - (fy + ty) / 2));
+  spider.dur = Math.max(0.55, Math.min(2.6, dist / 26));
+  spider.t = 0; spider.flying = true; spider.hovering = false;
+  jumpState.riding = null; jumpState.vy = 0; jumpState.onGround = false;
+  followMode = true;                                       // 相机跟随机器人飞行
+  if (patrolMode) { patrolMode = false; hideCamPanel(); refreshPatrolHud(); }
+  releasePointerLock();                                    // 飞行也不锁鼠标，落点可随时再点
+  playWebShoot();
+  setKickTip("蛛丝发射！", 0.9);
+}
+function updateWeb(dt) {
+  if (spider.hovering && !spider.flying) {       // 悬停：钉在目标高度，等下一次点击或退出
+    person.position.x = spider.to.x;
+    person.position.z = spider.to.z;
+    jumpState.y = spider.to.y;
+    return;
+  }
+  if (!spider.flying) return;
+  spider.t = Math.min(1, spider.t + dt / spider.dur);
+  const t = spider.t;
+  const ease = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;   // 缓入缓出
+  person.position.x = spider.from.x + (spider.to.x - spider.from.x) * ease;
+  person.position.z = spider.from.z + (spider.to.z - spider.from.z) * ease;
+  jumpState.y = spider.from.y + (spider.to.y - spider.from.y) * ease + Math.sin(Math.PI * ease) * spider.arc;
+  const dx = spider.to.x - spider.from.x, dz = spider.to.z - spider.from.z;
+  personState.yaw = Math.atan2(dx, dz);                   // 面朝飞行方向
+  person.rotation.y = personState.yaw;
+  const handY = jumpState.y + 1.35;
+  const perpX = -dz / Math.hypot(dx, dz), perpZ = dx / Math.hypot(dx, dz);
+  for (let i = 0; i < webLines.length; i++) {
+    const off = (i - 1) * 0.09;
+    const p = webLines[i].geometry.attributes.position;
+    p.setXYZ(0, person.position.x + perpX * off, handY, person.position.z + perpZ * off);
+    p.setXYZ(1, spider.anchor.x + perpX * off, spider.anchor.y, spider.anchor.z + perpZ * off);
+    p.needsUpdate = true;
+    webLines[i].visible = true;
+  }
+  if (t >= 1) {
+    spider.flying = false;
+    for (const l of webLines) l.visible = false;
+    jumpState.y = spider.to.y; jumpState.vy = 0;
+    const onFloor = spider.to.y <= groundHeightAt(person.position.x, person.position.z, spider.to.y) + 0.1;
+    spider.hovering = !onFloor;                          // 命中高处 → 悬停；命中地面 → 落地
+    jumpState.onGround = onFloor;
+    setKickTip(onFloor ? "稳稳落地" : "悬停中 · 点别处继续飞 / J 退出后落下", 1.4);
+  }
+}
+
 // ===================== 跳跃与骑乘（空格：跳起；跳到 AGV 上 = 骑乘随车移动；再按空格跳下车） =====================
 // jumpState.y = 脚底世界高度（支撑面来自 groundHeightAt：地坪 0 / 楼梯踏步 / 平台）
 const GRAVITY = 18;   // 重力加速度 m/s²
 const jumpState = { onGround: true, vy: 0, y: 0, riding: null, grace: 0 };
 function updateJump(dt) {
   jumpState.grace = Math.max(0, jumpState.grace - dt);
+  if (spider.flying || spider.hovering) return;  // 蛛丝飞行/悬停中：位置与高度由 updateWeb 接管
   if (jumpState.riding) {
     // 骑乘：锁定在 AGV 尾部平台（车尾 z=-1.4，车身顶面 0.75m），身体朝向跟车头，视线可左右看
     const a = jumpState.riding;
@@ -1675,6 +1883,17 @@ function updateJump(dt) {
 }
 
 function updateCamera(dt) {
+  if (droneMode) {                                                // 无人机 FPV：相机即机头，随航向/俯仰看
+    controls.enabled = false;
+    camera.position.copy(drone.pos);
+    const cp = Math.cos(drone.pitch);
+    camera.lookAt(
+      drone.pos.x + Math.sin(drone.yaw) * cp * 30,
+      drone.pos.y + Math.sin(drone.pitch) * 30,
+      drone.pos.z + Math.cos(drone.yaw) * cp * 30
+    );
+    return;
+  }
   if (!followMode) {
     controls.enabled = true;
     person.visible = true;   // 切回鸟瞰时确保机器人可见（从第一人称切出）
@@ -1972,9 +2191,9 @@ function drawMinimap() {
   g.strokeRect(ox, oz, W * sc, L * sc);
   g.strokeStyle = "#e8842a"; g.lineWidth = 1.5;          // 行车：橙色横线
   for (const c of cranes) {
-    const y = mz(c.g.position.z);
+    const y = mz(c.g.position.z), xc = c.g.position.x;   // 主梁中心随车移动，取实际位置
     g.beginPath();
-    g.moveTo(mx(c.xC - 9.5), y); g.lineTo(mx(c.xC + 9.5), y);
+    g.moveTo(mx(xc - 9.5), y); g.lineTo(mx(xc + 9.5), y);
     g.stroke();
   }
   g.fillStyle = "#e8791e";                               // AGV：橙点
@@ -2001,6 +2220,14 @@ function drawMinimap() {
   g.stroke();
   g.fillStyle = "#0aa8c8";
   g.beginPath(); g.arc(rx, rz, 3.2, 0, 7); g.fill();
+  if (droneMode) {                                      // 无人机：紫点 + 航向线
+    const dx = mx(drone.pos.x), dy = mz(drone.pos.z);
+    g.strokeStyle = "#7b3fe4"; g.lineWidth = 1.5;
+    g.beginPath(); g.moveTo(dx, dy);
+    g.lineTo(dx - Math.sin(drone.yaw) * 9, dy - Math.cos(drone.yaw) * 9); g.stroke();
+    g.fillStyle = "#7b3fe4";
+    g.beginPath(); g.arc(dx, dy, 3.2, 0, 7); g.fill();
+  }
 }
 
 // ===================== 渲染循环与自适应 =====================
@@ -2026,6 +2253,8 @@ setKickTip("诗屏已开启 · 走近刻诗的柱子自动弹出赏析（L 开/�
   updateCranes(clock.elapsedTime);   // 行车：大车往返 / 小车横移 / 吊钩升降
   updateAgvs(dt, clock.elapsedTime); // AGV：通道内往返运卷 + 顶灯闪烁
   updateJump(dt);                    // 跳跃物理 / 骑乘锁定（在 AGV 更新之后，位置零延迟）
+  updateWeb(dt);                     // 蜘蛛侠：蛛丝飞行（位置/高度由飞行轨迹接管）
+  updateDrone(dt);                   // 无人机：WASD 飞行 + Q/E/Space 升降 + 高度 HUD
   updateBall(dt);                    // 足球：飞行 / 弹跳 / 滚动 / 自转
   poemTimer += dt; if (poemTimer > 0.25) { poemTimer = 0; updatePoemPanels(); }   // 柱面诗：走近加载 / 走远卸载
   updatePoemPopup(dt);              // 诗赏析弹屏：走近弹出 / 走远收起
