@@ -1,8 +1,4 @@
 # 只上传 plant3d_demo.html，其余全部忽略
-# MediaMTX 程序目录与压缩包（体积大、非源码）
-mediamtx_v1.21.4_windows_amd64/
-mediamtx_v1.21.4_windows_amd64.zip
-
 # WorkBuddy 项目数据
 .workbuddy/
 
