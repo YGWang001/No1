@@ -91,7 +91,7 @@
 </div>
 <div class="panel" id="patrol-hud" style="left:auto; right:16px; display:none;">自动巡视</div>
 <div class="panel" id="drone-hud" style="left:auto; right:16px; top:60px; display:none;"></div>
-<div class="panel" id="spider-hud" style="left:auto; right:16px; top:106px; display:none;">蜘蛛侠模式 · 点击画面发射蛛丝飞过去</div>
+<div class="panel" id="spider-hud" style="left:auto; right:16px; top:106px; display:none;">蜘蛛侠模式 · 第一人称 · 鼠标锁定可无限转 · 准星对准后点击发射</div>
 <div class="panel" id="cam-panel" style="left:auto; right:16px; top:auto; bottom:56px; padding:0; width:560px; overflow:hidden; display:none;">
   <div class="cam-head"><span class="rec"></span><span id="cam-title">CAM · 现场</span><button class="cam-close" id="cam-close">✕ 关闭并继续</button></div>
   <div class="cam-view">
@@ -112,7 +112,7 @@
   <div> · Q/E 或 Space 升降</div>
   <div> · Shift 加速</div>
   <div>F 蜘蛛侠模式</div>
-  <div> · 点击画面射蛛丝飞过去</div>
+  <div> · 准星对准后点击射蛛丝</div>
   <div>N 昼夜 </div>
   <div>M 声音静音</div>
   <div>L 诗屏开/关</div>
@@ -364,7 +364,7 @@ for (let x = 0; x <= W; x += 30) {
 const MAP_X0 = gxMin, MAP_X1 = gxMax, MAP_Z0 = gzMin, MAP_Z1 = gzMax;
 const brickMat = new THREE.MeshLambertMaterial({ color: 0x9c5b46 });        // 红砖墙
 const fenceMetalMat = new THREE.MeshLambertMaterial({ color: 0x8b96a0 });   // 金属护栏（镀锌灰）
-const FENCE_BRICK_H = 1.2, FENCE_RAIL_H = 1.5, FENCE_PIER_STEP = 20, FENCE_T = 0.4;
+const FENCE_BRICK_H = 1.2, FENCE_RAIL_H = 2, FENCE_PIER_STEP = 20, FENCE_T = 0.4;
 // 沿一条边生成围栏：axis='x' 表示沿 x 延伸（z 固定），axis='z' 表示沿 z 延伸（x 固定）
 function addFenceRun(axis, fixed, a, b) {
   const len = b - a;
@@ -376,7 +376,7 @@ function addFenceRun(axis, fixed, a, b) {
   const topY = FENCE_BRICK_H + FENCE_RAIL_H;
   place(fenceMetalMat, (a + b) / 2, topY - 0.06, len, 0.12, 0.12);                          // 护栏上横杆
   place(fenceMetalMat, (a + b) / 2, FENCE_BRICK_H + 0.12, len, 0.1, 0.1);                   // 护栏下横杆
-  for (let t = a; t <= b + 0.01; t += 2) {                                                  // 竖杆每 2m
+  for (let t = a; t <= b + 0.01; t += 0.5) {                                                // 竖杆每 0.5m
     place(fenceMetalMat, t, FENCE_BRICK_H + FENCE_RAIL_H / 2, 0.09, FENCE_RAIL_H, 0.09);
   }
   const n = Math.max(1, Math.round(len / FENCE_PIER_STEP));                                 // 砖墙垛每 20m
@@ -721,16 +721,7 @@ function buildGable(zLine, dirIn) {
 buildGable(0, +1);
 buildGable(L, -1);
 
-// ===================== 厂房边界矮墙（勾勒轮廓，不遮挡内部） =====================
-const wallMat = new THREE.MeshLambertMaterial({ color: 0xaeb8c2, transparent: true, opacity: 0.55 });
-const mkWall = (w, d, x, z) => {
-  const m = new THREE.Mesh(new THREE.BoxGeometry(w, 1.5, d), wallMat);
-  m.position.set(x, 0.75, z);
-  scene.add(m);
-};
-mkWall(0.4, L, 0, cz);
-mkWall(0.4, L, W, cz);
-// 东西两侧（z=0 / z=L）矮挡板已按要求取消
+// 厂房边界矮墙已按要求取消（南北两道白色半透明矮墙移除）
 
 // 静态几何收口：把上面收集的钢架/屋顶/灯具/墙体一次性生成为 InstancedMesh
 flushInstances();
@@ -1725,7 +1716,7 @@ addEventListener("keydown", e => {
     if (!spiderMode && document.pointerLockElement !== canvasEl) canvasEl.requestPointerLock(); // 按走键自动锁定鼠标（蜘蛛侠模式除外）
   }
   if (k === "n") { toggleNight(); return; }              // N 昼夜切换
-  if (k === "c") { if (!droneMode) personState.fp = !personState.fp; return; }   // C 一/三人称（无人机时忽略）
+  if (k === "c") { if (!droneMode && !spiderMode) personState.fp = !personState.fp; return; }   // C 一/三人称（无人机/蜘蛛侠时忽略，蜘蛛侠强制第一人称）
   if (k === "k") { e.preventDefault(); beginKick(); return; }     // K 长按蓄力踢球（松开在 keyup）
   if (k === "r") { recallBall(); return; }                        // R 足球召回脚边
   if (k === "l") {                                                // L 诗赏析弹屏开关
@@ -1763,7 +1754,10 @@ addEventListener("keyup", e => {
 // ===================== 鼠标锁定（Pointer Lock）：点击画面把鼠标锁在屏幕中心，FPS 式转向 =====================
 const canvasEl = renderer.domElement;
 canvasEl.addEventListener("click", () => {
-  if (spiderMode) return;                              // 蜘蛛侠模式：保持鼠标自由，不锁定
+  if (spiderMode) {                                    // 蜘蛛侠模式：始终锁定鼠标（无限转 + 准星瞄准）
+    if (document.pointerLockElement !== canvasEl) canvasEl.requestPointerLock();
+    return;
+  }
   if (followMode && !patrolMode && document.pointerLockElement !== canvasEl) {
     canvasEl.requestPointerLock();
   }
@@ -1780,6 +1774,7 @@ function releasePointerLock() {
 // 鼠标移动 → 左右看（转向）+ 抬头 / 低头（锁定后光标居中，转多快都不会"跑出屏幕"）
 addEventListener("mousemove", e => {
   if (!followMode || patrolMode) return;
+  if (spiderMode && spider.flying) return;                        // 蛛丝飞行中：视角跟随飞行方向，不响应鼠标
   if (droneMode) {                                                // 无人机：鼠标控制航向与俯仰
     drone.yaw += -e.movementX * 0.0026;
     drone.pitch = Math.max(-1.45, Math.min(1.25, drone.pitch - e.movementY * 0.0022));
@@ -1806,7 +1801,7 @@ function doorOpenAtX(x) {
 }
 function clipPlantWalls(px, pz, nx, nz) {
   const M  = 0.5;   // 厂内贴墙距离
-  const Mo = 1.2;   // 厂外贴墙距离：沿墙走时身子不陷进墙
+  const Mo = 0.8;   // 厂外贴墙距离：沿墙走时身子不陷进墙（人物半径 0.42 + 余量）
   const wasIn  = insidePlant(px, pz);
   const willIn = insidePlant(nx, nz);
   if (wasIn && !willIn) {
@@ -1829,6 +1824,30 @@ function clipPlantWalls(px, pz, nx, nz) {
     if (nz > L && nz < L + Mo && nx > 0 && nx < W) nz = L + Mo;                    // 西端外
   }
   return [nx, nz];
+}
+
+// —— 人物与钢柱碰撞：圆形推出（撞柱不穿模、可沿柱面滑动，不像球那样反弹） ——
+const PERSON_R = 0.42;                              // 人物碰撞半径
+function personCollideColumns(pos) {
+  if (jumpState.y > 21) return;                     // 高于所有柱顶（最高 21m）不参与
+  const reach = CONFIG.COLUMN_SIZE / 2 + PERSON_R;  // 柱半宽 + 人半径
+  const xi = Math.round(pos.x / CONFIG.SPAN_WIDTH);
+  const zi = Math.round(pos.z / CONFIG.FRAME_STEP);
+  const zMax = Math.round(L / CONFIG.FRAME_STEP);
+  for (let i = xi - 1; i <= xi + 1; i++) {
+    if (i < 0 || i > CONFIG.SPAN_COUNT) continue;
+    for (let j = zi - 1; j <= zi + 1; j++) {
+      if (j < 0 || j > zMax) continue;
+      const px = i * CONFIG.SPAN_WIDTH, pz = j * CONFIG.FRAME_STEP;
+      const dx = pos.x - px, dz = pos.z - pz;
+      const d2 = dx * dx + dz * dz;
+      if (d2 >= reach * reach) continue;
+      const d = Math.sqrt(d2);
+      if (d < 1e-4) { pos.x = px + reach; continue; }  // 恰好站在柱心：随机推到一侧
+      pos.x = px + dx / d * reach;                    // 推到柱面外沿
+      pos.z = pz + dz / d * reach;
+    }
+  }
 }
 
 let patrolPath = [];          // 直角路径（中间拐点 + 目标点），不走斜线
@@ -1929,6 +1948,7 @@ function updatePerson(dt) {
       person.position.x = nx;
       person.position.z = nz;
     }
+    personCollideColumns(person.position);   // 钢柱碰撞：不穿柱，可沿柱面滑动
     // 地图最边界（围栏内 1m）
     person.position.x = Math.max(MAP_X0 + 1, Math.min(MAP_X1 - 1, person.position.x));
     person.position.z = Math.max(MAP_Z0 + 1, Math.min(MAP_Z1 - 1, person.position.z));
@@ -1951,6 +1971,7 @@ function updatePerson(dt) {
 
 // ===================== 蜘蛛侠模式（F 开关；点击画面射蛛丝，角色沿弧线飞到落点） =====================
 let spiderMode = false;
+let spiderPrevFp = false;                 // 进入蜘蛛侠前的视角，退出时恢复
 const spider = {
   flying: false, hovering: false, t: 0, dur: 1,
   from: new THREE.Vector3(), to: new THREE.Vector3(), arc: 3,
@@ -1983,14 +2004,33 @@ function toggleSpider() {
   spiderMode = !spiderMode;
   const hud = document.getElementById("spider-hud");
   hud.style.display = spiderMode ? "block" : "none";
-  if (spiderMode && droneMode) toggleDrone();             // 与无人机互斥：按 J 自动退出无人机
-  if (spiderMode) releasePointerLock();                   // 蜘蛛侠模式：释放鼠标，方便点击任意落点
-  if (!spiderMode) {                                      // 关闭：终止飞行 / 结束悬停，交回重力
-    spider.flying = false; spider.hovering = false;
+  if (spiderMode && droneMode) toggleDrone();             // 与无人机互斥：退出无人机
+  if (spiderMode) {
+    spiderPrevFp = personState.fp;                        // 记住进入前的视角
+    personState.fp = true;                                // 蜘蛛侠强制第一人称（禁用第三人称）
+    if (document.pointerLockElement !== canvasEl) canvasEl.requestPointerLock();   // 锁定鼠标 → 停下时可无限旋转，准星瞄准
+  } else {
+    personState.fp = spiderPrevFp;                        // 退出恢复原视角
+    releasePointerLock();                                 // 解锁鼠标
+    spider.flying = false; spider.hovering = false;       // 终止飞行 / 结束悬停，交回重力
     for (const l of webLines) l.visible = false;
     jumpState.vy = 0; jumpState.onGround = false;
   }
-  setKickTip(spiderMode ? "蜘蛛侠模式：开 · 点击画面发射蛛丝，飞到高处会悬停" : "蜘蛛侠模式：关", 2);
+  setKickTip(spiderMode ? "蜘蛛侠模式：开 · 第一人称 · 鼠标锁定可无限转，准星对准后点击发射" : "蜘蛛侠模式：关", 2.2);
+}
+// 飞行落点避开厂房墙线：落在墙哪一侧就留在哪一侧，只推到安全距离。
+// 避免悬停时半身嵌墙、切回正常模式后从墙里掉到厂外。
+function avoidPlantWall(x, z) {
+  const S = 0.85;                       // 离墙安全距离（人物碰撞半径 0.42 + 余量）
+  if (x >= 0 && x < S) x = S;           // 南长墙 x=0：厂内侧推到厂内
+  else if (x < 0 && x > -S) x = -S;     // 厂外侧推到厂外
+  if (x <= W && x > W - S) x = W - S;   // 北长墙 x=W
+  else if (x > W && x < W + S) x = W + S;
+  if (z >= 0 && z < S) z = S;           // 东端墙 z=0
+  else if (z < 0 && z > -S) z = -S;
+  if (z <= L && z > L - S) z = L - S;   // 西端墙 z=L
+  else if (z > L && z < L + S) z = L + S;
+  return [x, z];
 }
 function shootWeb() {
   if (!spiderMode || spider.flying || droneMode || patrolMode) return;
@@ -2011,23 +2051,26 @@ function shootWeb() {
     const dir = new THREE.Vector3(); camera.getWorldDirection(dir);
     aim = camera.position.clone().addScaledVector(dir, 60);     // 点到天空：飞向视线前方 60m
   }
-  const tx = Math.max(MAP_X0 + 2, Math.min(MAP_X1 - 2, aim.x));
-  const tz = Math.max(MAP_Z0 + 2, Math.min(MAP_Z1 - 2, aim.z));
-  const ty = Math.max(0.12, aim.y);                             // 停在命中点的高度（点到屋顶/柱子高处就悬停在那儿）
+  let [tx, tz] = avoidPlantWall(
+    Math.max(MAP_X0 + 2, Math.min(MAP_X1 - 2, aim.x)),
+    Math.max(MAP_Z0 + 2, Math.min(MAP_Z1 - 2, aim.z))
+  );                                                        // 落点避开厂房墙线，防止半身嵌墙 / 切回掉厂外
+  // 高度封顶 12m：檐口 17m 以下，点到屋顶也不会飞出屋顶外（第三人称相机在人上 2.2m 亦不会穿屋顶）
+  const ty = Math.max(0.12, Math.min(aim.y, 12));
   const dist = Math.hypot(tx - fx, tz - fz);
   if (dist < 4) { setKickTip("太近了，点远一点的地方", 1.4); return; }
   spider.from.set(fx, fy, fz);
   spider.to.set(tx, ty, tz);
   spider.anchor.copy(aim);
-  // 弧顶 = 起终高度中点 + arc：限制不超过两端最高点 +1.5m，且封顶 16m（檐口 17m 以下），避免飞出厂房
-  const peakCap = Math.min(16, Math.max(fy, ty) + 1.5);
+  // 弧顶 = 起终高度中点 + arc：封顶 13m，飞行全程待在厂房内
+  const peakCap = Math.min(13, Math.max(fy, ty) + 1.5);
   spider.arc = Math.max(0, Math.min(3 + dist * 0.055, peakCap - (fy + ty) / 2));
   spider.dur = Math.max(0.55, Math.min(2.6, dist / 26));
   spider.t = 0; spider.flying = true; spider.hovering = false;
   jumpState.riding = null; jumpState.vy = 0; jumpState.onGround = false;
   followMode = true;                                       // 相机跟随机器人飞行
   if (patrolMode) { patrolMode = false; hideCamPanel(); refreshPatrolHud(); }
-  releasePointerLock();                                    // 飞行也不锁鼠标，落点可随时再点
+  if (document.pointerLockElement !== canvasEl) canvasEl.requestPointerLock();   // 全程锁定鼠标：停下后可无限旋转、准星瞄准
   playWebShoot();
   setKickTip("蛛丝发射！", 0.9);
 }
@@ -2044,9 +2087,11 @@ function updateWeb(dt) {
   const ease = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;   // 缓入缓出
   person.position.x = spider.from.x + (spider.to.x - spider.from.x) * ease;
   person.position.z = spider.from.z + (spider.to.z - spider.from.z) * ease;
+  // 飞行途中逐帧避墙：高处的墙也挡不住，至少水平投影不能嵌进墙里
+  [person.position.x, person.position.z] = avoidPlantWall(person.position.x, person.position.z);
   jumpState.y = spider.from.y + (spider.to.y - spider.from.y) * ease + Math.sin(Math.PI * ease) * spider.arc;
   const dx = spider.to.x - spider.from.x, dz = spider.to.z - spider.from.z;
-  personState.yaw = Math.atan2(dx, dz);                   // 面朝飞行方向
+  personState.yaw = Math.atan2(dx, dz);                   // 飞行中朝向跟随飞行方向（不响应鼠标）
   person.rotation.y = personState.yaw;
   const handY = jumpState.y + 1.35;
   const perpX = -dz / Math.hypot(dx, dz), perpZ = dx / Math.hypot(dx, dz);
@@ -2060,6 +2105,7 @@ function updateWeb(dt) {
   }
   if (t >= 1) {
     spider.flying = false;
+    // 落地/悬停后保持鼠标锁定：可继续无限转向，准星瞄准点下一处
     for (const l of webLines) l.visible = false;
     jumpState.y = spider.to.y; jumpState.vy = 0;
     const onFloor = spider.to.y <= groundHeightAt(person.position.x, person.position.z, spider.to.y) + 0.1;
@@ -2150,8 +2196,8 @@ function updateCamera(dt) {
   }
   person.visible = true;
   const back = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
-  // 相机贴近人身后（8m / 高 3m），视线朝前方远处抬升，便于看清前方高处
-  const camTarget = person.position.clone().addScaledVector(back, 8).add(new THREE.Vector3(0, 3, 0));
+  // 相机贴近人身后（3.5m / 高 2.2m），比原来更近、更低，人物在画面里更大
+  const camTarget = person.position.clone().addScaledVector(back, 3.5).add(new THREE.Vector3(0, 2.2, 0));
   camera.position.lerp(camTarget, 1 - Math.exp(-8 * dt));
   camera.lookAt(
     person.position.x + fwd.x * 14,
